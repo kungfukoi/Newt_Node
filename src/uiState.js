@@ -1,4 +1,5 @@
 import { uiStateApi } from "./api/newtApi.js";
+import { decodeBrowserDraft, encodeBrowserDraft } from "./browserDraftStorage.js";
 
 const draftKey = "seedance-node-editor-draft-v1";
 const cacheKey = "newt.workspace-recovery";
@@ -18,7 +19,12 @@ function session() {
   return sessionId;
 }
 function readBackup(storage, key) {
-  try { return JSON.parse(window[storage].getItem(key)); } catch { return null; }
+  try {
+    const record = JSON.parse(window[storage].getItem(key));
+    if (key === draftKey) return decodeBrowserDraft(record);
+    if (record?.state?.draft) record.state.draft = decodeBrowserDraft(record.state.draft);
+    return record;
+  } catch { return null; }
 }
 function writeBackup(storage, key, raw) {
   try {
@@ -32,10 +38,11 @@ function cache() {
   // Replace the old full envelope first so its duplicate graph releases quota.
   const tabRecord = { ...metadata, state: preferences, draftStored: false };
   const tabWritable = writeBackup("sessionStorage", cacheKey, JSON.stringify(tabRecord));
-  if (draft && draft !== sessionDraft && writeBackup("sessionStorage", draftKey, JSON.stringify(draft))) sessionDraft = draft;
+  const browserDraft = encodeBrowserDraft(draft);
+  if (draft && draft !== sessionDraft && writeBackup("sessionStorage", draftKey, JSON.stringify(browserDraft))) sessionDraft = draft;
   const tabComplete = tabWritable && (!draft || (draft === sessionDraft &&
     writeBackup("sessionStorage", cacheKey, JSON.stringify({ ...tabRecord, draftStored: true }))));
-  const sharedComplete = writeBackup("localStorage", cacheKey, JSON.stringify({ ...metadata, state }));
+  const sharedComplete = writeBackup("localStorage", cacheKey, JSON.stringify({ ...metadata, state: { ...preferences, draft: browserDraft } }));
   if (!tabComplete && !sharedComplete) {
     report("Workspace browser backup is full or unavailable. Keep this window open until server recovery saves.");
   }
@@ -101,7 +108,7 @@ export async function loadUiState() {
   }
   if (draft) state = { ...state, draft };
   sessionDraft = tabDraft;
-  if (draft && draft !== tabDraft && writeBackup("sessionStorage", draftKey, JSON.stringify(draft))) {
+  if (draft && draft !== tabDraft && writeBackup("sessionStorage", draftKey, JSON.stringify(encodeBrowserDraft(draft)))) {
     sessionDraft = draft;
     if (draft === legacyDraft) {
       try { window.localStorage.removeItem(draftKey); } catch { /* keep recoverable legacy data */ }

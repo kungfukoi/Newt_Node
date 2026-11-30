@@ -40,6 +40,36 @@ function quotaStorage(limit) {
   };
 }
 
+test("a multi-megabyte graph restores from either compressed browser copy while offline", async t => {
+  const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.window = originalWindow; globalThis.fetch = originalFetch; });
+  const sessionStorage = quotaStorage(100000), localStorage = quotaStorage(100000);
+  globalThis.window = { location: { hostname: "localhost", port: "3336" }, sessionStorage, localStorage };
+  let request;
+  globalThis.fetch = async (url, opts = {}) => {
+    if (opts.method === "PUT") request = JSON.parse(opts.body);
+    return Response.json({ state: {} });
+  };
+  const ui = await import("../src/uiState.js?compressed");
+  const draft = { nodes: [{ id: "panel", data: { prompt: "wide shot 🎬 ".repeat(400000) } }], edges: [] };
+  ui.uiMirrorDraft(JSON.stringify(draft));
+  assert.equal(ui.uiSaveStatus(), "");
+  assert.ok(JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1")).newtDraftGzipV1);
+  assert.ok(JSON.parse(localStorage.getItem("newt.workspace-recovery")).state.draft.newtDraftGzipV1);
+  assert.equal(await ui.saveNow(), true);
+  assert.deepEqual(request.state.draft, draft);
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  globalThis.window.localStorage = quotaStorage(0);
+  const sameTab = await import("../src/uiState.js?compressed-tab");
+  await sameTab.loadUiState();
+  assert.deepEqual(sameTab.uiGet("draft"), draft);
+  globalThis.window.localStorage = localStorage;
+  globalThis.window.sessionStorage = quotaStorage(0);
+  const newTab = await import("../src/uiState.js?compressed-shared");
+  await newTab.loadUiState();
+  assert.deepEqual(newTab.uiGet("draft"), draft);
+});
+
 test("large drafts use one tab copy and recover from the correct server slot after exceeding browser quota", async t => {
   const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
   t.after(() => { globalThis.window = originalWindow; globalThis.fetch = originalFetch; });
