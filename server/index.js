@@ -28,6 +28,7 @@ import { createKeyerService } from "./keyer.js";
 import { createKeyerInstaller } from "./keyer-install.js";
 import { registerKeyerRoutes } from "./routes/keyer.js";
 import { registerUiStateRoutes } from "./ui-state.js";
+import { installJsonParsers } from "./workspace-json.js";
 import { findMatchingWorkflowInput } from "./workflow-input-reuse.js";
 import { createOutpaintVisualReviewer } from "./outpaint-visual-qc.js";
 import { prepareSeedanceOutpaint, finishSeedanceOutpaint } from "./seedance-outpaint.js";
@@ -876,7 +877,7 @@ const localVideoUpload = multer({
 });
 
 app.use(cors());
-app.use(express.json({ limit: "16mb" }));
+installJsonParsers(app);
 registerUiStateRoutes(app, { dataDir });
 registerWindowLifecycle(app);
 let sessionClosing = false;

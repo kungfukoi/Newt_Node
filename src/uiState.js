@@ -1,10 +1,13 @@
 import { uiStateApi } from "./api/newtApi.js";
 import { decodeBrowserDraft, encodeBrowserDraft } from "./browserDraftStorage.js";
+import { readLargeDraft, writeLargeDraft } from "./largeDraftStore.js";
 
 const draftKey = "seedance-node-editor-draft-v1";
 const cacheKey = "newt.workspace-recovery";
 let state = {}, sessionId = "", revision = 0, saveTimer = null, pending = Promise.resolve(), changedAt = 0;
 let sessionDraft;
+let largeDraftRaw = "", lastServerChange = -1;
+const largeDraftThreshold = 1024 * 1024;
 let status = "";
 const listeners = new Set();
 export const uiSaveStatus = () => status;
@@ -32,7 +35,7 @@ function writeBackup(storage, key, raw) {
     return true;
   } catch { return false; }
 }
-function cache() {
+function cacheWebStorage() {
   const { draft, ...preferences } = state;
   const metadata = { sessionId: session(), updatedAt: changedAt, revision };
   // Replace the old full envelope first so its duplicate graph releases quota.
@@ -43,9 +46,22 @@ function cache() {
   const tabComplete = tabWritable && (!draft || (draft === sessionDraft &&
     writeBackup("sessionStorage", cacheKey, JSON.stringify({ ...tabRecord, draftStored: true }))));
   const sharedComplete = writeBackup("localStorage", cacheKey, JSON.stringify({ ...metadata, state: { ...preferences, draft: browserDraft } }));
-  if (!tabComplete && !sharedComplete) {
+  if (!tabComplete && !sharedComplete && lastServerChange !== changedAt) {
     report("Workspace browser backup is full or unavailable. Keep this window open until server recovery saves.");
   }
+}
+function cache() {
+  if (!largeDraftRaw) return cacheWebStorage();
+  const snapshot = state;
+  const { draft, ...preferences } = snapshot;
+  const id = session(), updatedAt = changedAt;
+  const pointer = JSON.stringify({ sessionId: id, updatedAt, revision, indexedDraft: true, draftStored: false, state: preferences });
+  writeLargeDraft(id, revision, updatedAt, largeDraftRaw).then(() => {
+    if (snapshot !== state) return;
+    const tab = writeBackup("sessionStorage", cacheKey, pointer);
+    const shared = writeBackup("localStorage", cacheKey, pointer);
+    if (!tab && !shared) cacheWebStorage();
+  }, () => { if (snapshot === state) cacheWebStorage(); });
 }
 export function uiGet(key, fallback) { return state[key] ?? fallback; }
 export function uiSet(key, value) {
@@ -55,7 +71,11 @@ export function uiSet(key, value) {
 }
 export function uiMirrorDraft(raw) {
   try { state = { ...state, draft: JSON.parse(raw) }; } catch { return; }
+  largeDraftRaw = raw.length >= largeDraftThreshold && hasDraftDatabase() ? raw : "";
   scheduleSave();
+}
+function hasDraftDatabase() {
+  try { return Boolean(window.indexedDB); } catch { return false; }
 }
 function scheduleSave() {
   changedAt = Math.max(Date.now(), changedAt + 1);
@@ -70,6 +90,7 @@ export function saveNow({ closing = false } = {}) {
   const send = async () => {
     try {
       await uiStateApi.save(payload, { closing });
+      if (snapshot === state) lastServerChange = changedAt;
       if (snapshot === state && payload.revision === revision) report("");
       return snapshot === state;
     } catch {
@@ -85,6 +106,10 @@ export function saveNow({ closing = false } = {}) {
 export async function loadUiState() {
   const tab = readBackup("sessionStorage", cacheKey);
   const tabDraft = readBackup("sessionStorage", draftKey);
+  const shared = readBackup("localStorage", cacheKey);
+  const sameWindow = !tab?.sessionId || shared?.sessionId === tab.sessionId;
+  const pointer = tab?.indexedDraft ? tab : (sameWindow && shared?.indexedDraft ? shared : null);
+  const databaseDraft = pointer && readLargeDraft(pointer.sessionId).catch(() => null);
   let loaded = {};
   try {
     // Read the previous document's slot, but write to a new slot if this tab was duplicated.
@@ -92,15 +117,27 @@ export async function loadUiState() {
   } catch {
     report("Workspace recovery server is unavailable. Browser recovery is being used; restart the backend if needed.");
   }
-  const shared = readBackup("localStorage", cacheKey);
   let recovered = loaded;
-  if (shared?.state && (!tab?.sessionId || shared.sessionId === tab.sessionId) &&
+  if (shared?.state && !shared.indexedDraft && (!tab?.sessionId || shared.sessionId === tab.sessionId) &&
       (shared.updatedAt > (loaded.updatedAt || 0) ||
        (tab?.sessionId && (!loaded.revision || shared.updatedAt === tab.updatedAt)))) recovered = shared;
+  const entry = await databaseDraft;
+  let indexedDraft;
+  // An earlier request can finish on the server after a newer edit was stored
+  // locally. Compare same-window revisions before falling back to wall time.
+  const serverBehind = entry && recovered === loaded && tab?.sessionId === entry.sessionId && (loaded.revision || 0) <= entry.revision;
+  if (entry && (serverBehind || entry.updatedAt >= (recovered.updatedAt || 0))) {
+    try {
+      indexedDraft = JSON.parse(entry.raw);
+      recovered = { ...pointer, updatedAt: entry.updatedAt, state: { ...pointer.state, draft: indexedDraft } };
+    } catch { /* Use the remaining recovery copies. */ }
+  }
   state = tab?.state || recovered.state || {};
   const legacyDraft = !tab && !shared?.sessionId && !tabDraft && readBackup("localStorage", draftKey);
   let draft;
-  if (tab?.draftStored === false) {
+  if (indexedDraft && (!tab || tab.draftStored === false)) {
+    draft = indexedDraft;
+  } else if (tab?.draftStored === false) {
     // A previous draft key may still exist after a quota failure.
     draft = (recovered === shared || loaded.revision ? recovered.state?.draft : null) || tabDraft || recovered.state?.draft;
   } else {
@@ -108,7 +145,9 @@ export async function loadUiState() {
   }
   if (draft) state = { ...state, draft };
   sessionDraft = tabDraft;
-  if (draft && draft !== tabDraft && writeBackup("sessionStorage", draftKey, JSON.stringify(encodeBrowserDraft(draft)))) {
+  const raw = draft && hasDraftDatabase() ? (draft === indexedDraft ? entry.raw : JSON.stringify(draft)) : "";
+  largeDraftRaw = raw.length >= largeDraftThreshold ? raw : "";
+  if (draft && draft !== tabDraft && !largeDraftRaw && writeBackup("sessionStorage", draftKey, JSON.stringify(encodeBrowserDraft(draft)))) {
     sessionDraft = draft;
     if (draft === legacyDraft) {
       try { window.localStorage.removeItem(draftKey); } catch { /* keep recoverable legacy data */ }
