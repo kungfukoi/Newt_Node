@@ -1,14 +1,29 @@
 import { coverageJobState } from "./cameraCoverage.js";
 import { remapDirectorDialogueData } from "./characterDialogue.js";
 
-export function cloneGraphState(state) {
+export function cloneGraphState(state, copyNode = cloneNode) {
   return {
-    nodes: (state.nodes || []).map(cloneNode),
+    nodes: (state.nodes || []).map(copyNode),
     edges: (state.edges || []).map(cloneEdge),
     groups: (state.groups || []).map(cloneGroup),
     viewport: { ...(state.viewport || { x: 0, y: 0, scale: 1 }) },
     selectedNodeIds: [...(state.selectedNodeIds || [])],
     selectedEdgeId: state.selectedEdgeId || null
+  };
+}
+
+// History can span many tabs and up to 40 edits per tab. Store unchanged node
+// versions once, and materialize their historical data only when undo needs it.
+export function createHistoryNodeSnapshotter() {
+  const versions = new WeakMap();
+  return node => {
+    let snapshot = versions.get(node);
+    if (!snapshot) {
+      const raw = JSON.stringify(persistedNodeData(node));
+      snapshot = { ...node, get data() { return JSON.parse(raw); } };
+      versions.set(node, snapshot);
+    }
+    return snapshot;
   };
 }
 

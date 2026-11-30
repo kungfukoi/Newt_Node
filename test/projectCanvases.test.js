@@ -5,6 +5,8 @@ import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, replaceCa
 import { workflowStateFingerprint } from "../src/workflowState.js";
 import { buildWorkflowDocument } from "../src/workflowFiles.js";
 import { buildProjectOutputItems } from "../src/projectOutputs.js";
+import { canvasCatalogItems, createActiveCanvasSelector } from "../src/projectCanvases.js";
+import { createHistoryNodeSnapshotter } from "../src/workflowState.js";
 import { workflowApi } from "../src/api/newtApi.js";
 
 const node = (id, canvasId, data = {}) => ({ id, canvasId, type: "image", x: 50, y: 60, data });
@@ -129,9 +131,23 @@ test("project assets include uploads on request and canvas history matches node 
   assert.equal(buildProjectOutputItems(args).length, 1);
   assert.equal(buildProjectOutputItems({ ...args, includeInputs: true }).length, 2);
   const editor = readFileSync(new URL("../src/NodeEditor.jsx", import.meta.url), "utf8");
-  assert.match(editor, /node\.id === item\.node\?\.id/);
+  const items = [{ node: { id: "a" } }, { node: { id: "c" } }, { node: { title: "a" } }];
+  assert.deepEqual(canvasCatalogItems(canvasGraph(graph, "one").nodes, items), [items[0]]);
   assert.match(editor, /graphNodes=\{visibleGraph\.nodes\}/);
   assert.match(editor, /replaceCanvasGraph/);
+});
+
+test("a background result preserves the mounted tab indexes and independent undo data", () => {
+  const graph = fixture(), select = createActiveCanvasSelector(), archive = createHistoryNodeSnapshotter();
+  const working = select(graph, "one");
+  const first = archive(working.nodes[0]);
+  assert.equal(first, archive(working.nodes[0]));
+  first.data.resultUrl = "later edit";
+  assert.equal(first.data.resultUrl, "/uploads/source.png");
+  const nodes = graph.nodes.map(n => n.id === "c" ? { ...n, data: { resultUrl: "/outputs/finished.png" } } : n);
+  const after = select({ ...graph, nodes }, "one");
+  for (const part of ["nodes", "edges", "groups"]) assert.equal(after[part], working[part]);
+  assert.equal(select({ ...graph, nodes }, "two").nodes[0].data.resultUrl, "/outputs/finished.png");
 });
 
 test("old servers reject a multi-canvas save before any write request", async () => {

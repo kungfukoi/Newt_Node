@@ -22,7 +22,7 @@ export function storyboardBoardCanBuild(node) {
     && !(node.data.storyboardFrames || []).some(frame => ["queued", "running", "reviewing"].includes(frame.status)));
 }
 
-export function useStoryboardBoardOutput({ nodes, scope, onBuild }) {
+export function useStoryboardBoardOutput({ nodes, automaticNodes = nodes, scope, onBuild }) {
   const current = React.useRef({ nodes, scope, onBuild, epoch: 0 });
   current.current = { nodes, scope, onBuild, epoch: current.current.epoch + (current.current.scope !== scope ? 1 : 0) };
   const mounted = React.useRef(false);
@@ -52,8 +52,8 @@ export function useStoryboardBoardOutput({ nodes, scope, onBuild }) {
   }, []);
 
   // Debounce local contact-sheet assembly, not paid generation; changed/stale projects cannot publish.
-  const candidates = JSON.stringify(nodes.filter(node => storyboardBoardCanBuild(node) && !storyboardBoardIsCurrent(node)
-    && node.data.storyboardBoardErrorSource !== storyboardBoardBuildSignature(node)).map(node => [node.id, storyboardBoardBuildSignature(node)]));
+  const candidates = React.useMemo(() => JSON.stringify(automaticNodes.filter(node => storyboardBoardCanBuild(node) && !storyboardBoardIsCurrent(node)
+    && node.data.storyboardBoardErrorSource !== storyboardBoardBuildSignature(node)).map(node => [node.id, storyboardBoardBuildSignature(node)])), [automaticNodes]);
   React.useEffect(() => {
     if (candidates === "[]") return;
     const timer = setTimeout(() => { for (const [id] of JSON.parse(candidates)) void prepare(id); }, 750);

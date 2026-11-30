@@ -1,5 +1,5 @@
 import { CanvasTabs } from "./components/CanvasTabs.jsx";
-import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
+import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, createActiveCanvasSelector, canvasActivity, canvasCatalogItems, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
 import { vectorOutputSource } from "./outputExport.js";
 import { vectorDefaults, normalizeVectorData } from "./ideogramVector.js";
 const VectorNodeBody = React.lazy(() => import("./components/VectorNodeBody.jsx").then(module => ({ default: module.VectorNodeBody })));
@@ -578,6 +578,7 @@ import {
   clearStaleRunningState,
   cloneEdge,
   cloneGraphState,
+  createHistoryNodeSnapshotter,
   cloneNode,
   createNodeId,
   dedupeEdges,
@@ -1317,15 +1318,17 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   const nodeRunControlRef = React.useRef(createNodeRunControl());
   const canvasBatchControllersRef = React.useRef(new Set());
   const storyboardRevisionRunsRef = React.useRef(new Set());
-  const nodeMapRef = React.useRef(new Map(savedDraft.nodes.map((node) => [node.id, node])));
+  const nodeMapRef = React.useRef(new Map());
   const edgesRef = React.useRef(savedDraft.edges);
   const groupsRef = React.useRef(savedDraft.groups);
   const connectedPortKeysRef = React.useRef(emptyPortSet);
-  const [outputScope, setOutputScope] = React.useState("project");
+  const [chosenOutputScope, setOutputScope] = React.useState(null);
   const [canvases, setCanvases] = React.useState(savedDraft.canvases);
+  const outputScope = chosenOutputScope ?? (canvases.length > 1 ? "canvas" : "project");
   const [activeCanvasId, setActiveCanvasId] = React.useState(savedDraft.activeCanvasId);
   const activeCanvasRef = React.useRef(savedDraft.activeCanvasId); activeCanvasRef.current = activeCanvasId;
   const canvasHistoryRef = React.useRef(new Map());
+  const historyNodeSnapshot = React.useMemo(createHistoryNodeSnapshotter, []);
   const [nodes, setProjectNodes] = React.useState(savedDraft.nodes);
   const setNodes = React.useCallback(value => {
     const owner = activeCanvasRef.current;
@@ -1338,6 +1341,10 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   }, []);
   const [edges, setEdges] = React.useState(savedDraft.edges);
   const [groups, setProjectGroups] = React.useState(savedDraft.groups);
+  const selectActiveCanvas = React.useMemo(createActiveCanvasSelector, []);
+  const visibleGraph = React.useMemo(() => selectActiveCanvas({ nodes, edges, groups }, activeCanvasId), [selectActiveCanvas, nodes, edges, groups, activeCanvasId]);
+  const { nodes: renderedNodes, edges: visibleEdges } = visibleGraph;
+  const activityByCanvas = React.useMemo(() => canvasActivity(nodes), [nodes]);
   const setGroups = React.useCallback(value => {
     const owner = activeCanvasRef.current;
     setProjectGroups(current => assignCanvasOwnership(typeof value === "function" ? value(current) : value, owner));
@@ -1353,7 +1360,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   const [projectId, setProjectId] = React.useState(() => savedDraft.projectId || createWorkflowSessionId());
   const [savedProjectName, setSavedProjectName] = React.useState(savedDraft.savedProjectName);
   const [projectPackagePath, setProjectPackagePath] = React.useState(savedDraft.projectPackagePath);
-  const prepareStoryboardBoard = useStoryboardBoardOutput({ nodes, scope: `${projectId}:${projectPackagePath}`, onBuild: buildStoryboardBoard });
+  const prepareStoryboardBoard = useStoryboardBoardOutput({ nodes, automaticNodes: renderedNodes, scope: `${projectId}:${projectPackagePath}`, onBuild: buildStoryboardBoard });
   const [workflowFilePath, setWorkflowFilePath] = React.useState(savedDraft.workflowFilePath);
   const [fileMenuOpen, setFileMenuOpen] = React.useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = React.useState(false);
@@ -1377,12 +1384,12 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   const [comfyWanDialog, setComfyWanDialog] = React.useState(null);
 
   const nodeMap = React.useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const incomingByNode = React.useMemo(() => buildIncomingByNode(nodes, edges), [nodes, edges]);
+  const incomingByNode = React.useMemo(() => buildIncomingByNode(renderedNodes, visibleEdges), [renderedNodes, visibleEdges]);
   const promptResolvedIncomingByNode = React.useMemo(
-    () => buildPromptResolvedIncomingByNode(nodes, incomingByNode, groups, edges),
-    [nodes, incomingByNode, groups, edges]
+    () => buildPromptResolvedIncomingByNode(nodes, incomingByNode, groups, edges, renderedNodes),
+    [nodes, incomingByNode, groups, edges, renderedNodes]
   );
-  const connectedPortKeys = React.useMemo(() => buildConnectedPortKeys(edges), [edges]);
+  const connectedPortKeys = React.useMemo(() => buildConnectedPortKeys(visibleEdges), [visibleEdges]);
   const selectedNodeSet = React.useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
   const imageEditProvider = React.useMemo(
     () => resolveImageEditProvider(modelProviderPreferences, modelProviderAvailability),
@@ -1410,21 +1417,21 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   );
   const [outpaintAnalysisNodeIds, setOutpaintAnalysisNodeIds] = React.useState(() => new Set());
   const activeEdgeIds = React.useMemo(() => {
-    const active = buildActiveEdgeIds(nodes, edges);
-    edges.forEach(edge => {
+    const active = buildActiveEdgeIds(renderedNodes, visibleEdges);
+    visibleEdges.forEach(edge => {
       if (outpaintAnalysisNodeIds.has(edge.to.nodeId) && ["referenceVideoIn", "canvasVideoIn", "maskVideoIn", ...outpaintImagePortIds].includes(edge.to.port)) active.add(edge.id);
     });
     return active;
-  }, [nodes, edges, outpaintAnalysisNodeIds]);
-  const inactiveEdgeIds = React.useMemo(() => buildInactiveEdgeIds(nodes, edges), [nodes, edges]);
-  const referenceTagHighlights = React.useMemo(() => buildReferenceTagHighlights(nodes, promptResolvedIncomingByNode, groups, edges), [nodes, promptResolvedIncomingByNode, groups, edges]);
+  }, [renderedNodes, visibleEdges, outpaintAnalysisNodeIds]);
+  const inactiveEdgeIds = React.useMemo(() => buildInactiveEdgeIds(renderedNodes, visibleEdges), [renderedNodes, visibleEdges]);
+  const referenceTagHighlights = React.useMemo(() => buildReferenceTagHighlights(nodes, promptResolvedIncomingByNode, groups, edges, renderedNodes), [nodes, promptResolvedIncomingByNode, groups, edges, renderedNodes]);
   const selectedRunnableNodes = React.useMemo(
-    () => selectedRunnableNodesForRun(nodes, selectedNodeSet, incomingByNode),
-    [incomingByNode, nodes, selectedNodeSet]
+    () => selectedRunnableNodesForRun(renderedNodes, selectedNodeSet, incomingByNode),
+    [incomingByNode, renderedNodes, selectedNodeSet]
   );
   const selectedPlayablePreviewNodes = React.useMemo(
-    () => nodes.filter((node) => selectedNodeSet.has(node.id) && previewVideoSourceForNode(node, incomingByNode)),
-    [nodes, selectedNodeSet, incomingByNode]
+    () => renderedNodes.filter((node) => selectedNodeSet.has(node.id) && previewVideoSourceForNode(node, incomingByNode)),
+    [renderedNodes, selectedNodeSet, incomingByNode]
   );
   const currentVideoScopeRef = React.useRef("");
   const generationScope = remoteVideoScope({ projectId, workflowPackageId: projectPackagePath ? projectId : "", workflowPackagePath: projectPackagePath });
@@ -1435,8 +1442,6 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   });
   const selectedRunAllCount = selectedRunnableNodes.length + selectedPlayablePreviewNodes.length;
   const overviewRendering = false;
-  const visibleGraph = React.useMemo(() => canvasGraph({ nodes, edges, groups }, activeCanvasId), [nodes, edges, groups, activeCanvasId]);
-  const renderedNodes = visibleGraph.nodes;
   const canvasesForSave = React.useMemo(() => snapshotCanvases(canvases, activeCanvasId, viewport), [canvases, activeCanvasId, viewport]);
   const renderedNodeKey = "";
   const composerEditorNode = nodes.find((node) => node.id === composerEditorNodeId && node.type === "composer");
@@ -1564,10 +1569,13 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     [nodes, edges, groups, viewport, canvases, activeCanvasId, projectId, projectName, savedProjectName, projectPackagePath, workflowFilePath]
   );
   useNodeEditorDraftPersistence(draftSnapshot);
-  const projectOutputs = React.useMemo(
-    () => buildProjectOutputItems({ nodes:outputScope === "canvas" ? visibleGraph.nodes : nodes, includeInputs:true, catalog: outputScope === "canvas" ? outputCatalog.items.filter(item=>visibleGraph.nodes.some(node => node.id === item.node?.id)) : outputCatalog.items, projectId, projectName, getNodeResultMediaType: nodeResultMediaType, titleFallback: configTitleFallback }),
-    [nodes, outputCatalog.items, projectId, projectName, outputScope, activeCanvasId]
-  );
+  const outputNodes = outputScope === "canvas" ? renderedNodes : nodes;
+  const projectOutputs = React.useMemo(() => {
+    if (outputsCollapsed && previewLightboxSource !== "projectOutputs") return [];
+    const catalog = outputScope === "canvas" ? canvasCatalogItems(outputNodes, outputCatalog.items) : outputCatalog.items;
+    return buildProjectOutputItems({ nodes: outputNodes, includeInputs: true, catalog, projectId, projectName,
+      getNodeResultMediaType: nodeResultMediaType, titleFallback: configTitleFallback });
+  }, [outputNodes, outputCatalog.items, projectId, projectName, outputScope, outputsCollapsed, previewLightboxSource]);
   const openPreviewLightbox = React.useCallback((item, context = {}) => {
     setPreviewLightboxSource(context.layoutNodeId ? "previewLayout:" + context.layoutNodeId : "");
     setPreviewLightboxItem(item);
@@ -1594,7 +1602,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     nodeMapRef.current = nodeMap;
   }, [nodeMap, nodes]);
 
-  useLookGrades(nodes, updateNode, extractCustomPaletteFromUrl);
+  useLookGrades(renderedNodes, updateNode, extractCustomPaletteFromUrl);
 
   React.useLayoutEffect(() => {
     edgesRef.current = edges;
@@ -1730,7 +1738,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       updateSelectionBounds();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [active, nodes, selectedNodeIds]);
+  }, [active, renderedNodes, selectedNodeIds]);
 
   React.useLayoutEffect(() => {
     if (!active || typeof ResizeObserver === "undefined" || flowCanvasRef.current) return undefined;
@@ -1760,7 +1768,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       mutationObserver?.disconnect();
       observer.disconnect();
     };
-  }, [active, nodes.map((node) => node.id).join("|"), selectedNodeIds.join("|")]);
+  }, [active, renderedNodes.map((node) => node.id).join("|"), selectedNodeIds.join("|")]);
 
   React.useEffect(() => () => {
     if (portPositionFrameRef.current) {
@@ -1780,7 +1788,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   React.useLayoutEffect(() => {
     if (!active) return;
     syncGroupMembership();
-  }, [active, nodes, groups]);
+  }, [active, renderedNodes, visibleGraph.groups]);
 
   React.useEffect(() => {
     if (!active) return undefined;
@@ -2133,6 +2141,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   }
 
   function handleFlowViewportChange(nextViewport) {
+    if (activeCanvasRef.current !== activeCanvasId) return;
     viewportRef.current = nextViewport;
     updateCanvasGrid(nextViewport);
     if (zoomReadoutRef.current) zoomReadoutRef.current.textContent = `${Math.round(nextViewport.scale * 100)}%`;
@@ -2149,6 +2158,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   }
 
   function handleFlowViewportCommit(nextViewport) {
+    if (activeCanvasRef.current !== activeCanvasId) return;
     handleFlowViewportChange(nextViewport);
     setViewport((current) => (sameViewport(current, nextViewport) ? current : nextViewport));
   }
@@ -2266,11 +2276,12 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   }
 
   function syncGroupMembership() {
-    if (!groups.length || !canvasRef.current) return;
+    if (!visibleGraph.groups.length || !canvasRef.current) return;
 
     setGroups((current) => {
       let changed = false;
       const nextGroups = current.map((group) => {
+        if (group.canvasId !== activeCanvasId) return group;
         const nodeIds = getNodeIdsInsideGroup(group);
         const nextNodeIds = nodeIds;
 
@@ -6207,7 +6218,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
   function getNodeIdsInsideGroup(group) {
     const groupRect = groupToRect(group);
-    return nodes
+    return renderedNodes
       .filter(node => !group.canvasId || node.canvasId === group.canvasId)
       .filter((node) => {
         const bounds = getNodeBounds(node.id);
@@ -6902,16 +6913,44 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   }
 
 
-  function switchProjectCanvas(id) {
-    if(id===activeCanvasRef.current || !canvases.some(c=>c.id===id)) return;
-    commitTransientViewport(); canvasRef.current?.querySelectorAll('video,audio').forEach(media=>media.pause());
-    canvasHistoryRef.current.set(activeCanvasRef.current,{undo:undoStackRef.current,redo:redoStackRef.current});
-    const previousOwner = activeCanvasRef.current, previousView = { ...viewportRef.current };
-    setCanvases(current=>snapshotCanvases(current,previousOwner,previousView));
-    const history=canvasHistoryRef.current.get(id)||{undo:[],redo:[]};undoStackRef.current=history.undo;redoStackRef.current=history.redo;
-    activeCanvasRef.current=id;setActiveCanvasId(id);const next=canvases.find(c=>c.id===id).viewport||defaultCanvasViewport;viewportRef.current=next;setViewport(next);applyViewportToCanvas(next);setSelectedNodeIds([]);setSelectedEdgeId(null);setContextMenu(null);
+  function activateProjectCanvas(canvas) {
+    viewportMotionRef.current?.stop();
+    window.clearTimeout(viewportCommitTimerRef.current);
+    window.cancelAnimationFrame(viewportRenderFrameRef.current);
+    viewportCommitTimerRef.current = null;
+    viewportRenderFrameRef.current = null;
+    canvasRef.current?.classList.remove("is-navigating");
+    canvasRef.current?.querySelectorAll("video,audio").forEach(media => media.pause());
+    const previous = activeCanvasRef.current, previousView = { ...viewportRef.current };
+    setCanvases(current => snapshotCanvases(current, previous, previousView));
+    canvasHistoryRef.current.set(previous, { undo: undoStackRef.current, redo: redoStackRef.current });
+    const history = canvasHistoryRef.current.get(canvas.id);
+    undoStackRef.current = history?.undo || [];
+    redoStackRef.current = history?.redo || [];
+    canvasHistoryRef.current.delete(canvas.id);
+    activeCanvasRef.current = canvas.id;
+    setActiveCanvasId(canvas.id);
+    viewportRef.current = canvas.viewport || defaultCanvasViewport;
+    setViewport(viewportRef.current);
+    setSelectedNodeIds([]);
+    setSelectedEdgeId(null);
+    setContextMenu(null);
+    setDraftEdge(null);
+    setDragState(null);
+    setComposerEditorNodeId(null);
+    closePreviewLightbox();
   }
-  function addProjectCanvas() { const priorView={...viewportRef.current}; const id=createNodeId('canvas');setCanvases(current=>[...snapshotCanvases(current,activeCanvasId,priorView),{id,name:'Canvas '+(current.length+1),viewport:{...defaultCanvasViewport}}]);canvasHistoryRef.current.set(activeCanvasId,{undo:undoStackRef.current,redo:redoStackRef.current});undoStackRef.current=[];redoStackRef.current=[];activeCanvasRef.current=id;setActiveCanvasId(id);setSelectedNodeIds([]);setSelectedEdgeId(null);viewportRef.current={...defaultCanvasViewport};setViewport({...defaultCanvasViewport});applyViewportToCanvas(defaultCanvasViewport); }
+
+  function switchProjectCanvas(id) {
+    const canvas = canvases.find(item => item.id === id);
+    if (canvas && id !== activeCanvasRef.current) activateProjectCanvas(canvas);
+  }
+
+  function addProjectCanvas() {
+    const canvas = { id: createNodeId("canvas"), name: "Canvas " + (canvases.length + 1), viewport: { ...defaultCanvasViewport } };
+    setCanvases(current => [...current, canvas]);
+    activateProjectCanvas(canvas);
+  }
   function editProjectCanvas(action) { try {action();} catch(error){setSaveStatus(error.message);} }
   function duplicateProjectCanvas(id) { if(nodes.some(n=>n.canvasId===id&&nodeIsWorking(n)))throw new Error('Finish this canvas before duplicating it.');const target=createNodeId('canvas');const copied=copyCanvasGraph({nodes,edges,groups},id,target);setNodes(current=>[...current,...copied.nodes]);setEdges(current=>[...current,...copied.edges]);setGroups(current=>[...current,...copied.groups]);setCanvases(current=>[...current,{id:target,name:canvasName(canvases.find(c=>c.id===id).name+' Copy'),viewport:{...defaultCanvasViewport}}]); }
   function deleteProjectCanvas(id) {if(canvases.length===1||nodes.some(n=>n.canvasId===id&&nodeIsWorking(n)))throw new Error('The last canvas or a working canvas cannot be deleted.');if(!window.confirm('Delete this canvas and its nodes? Saved files remain on disk.'))return;if(id===activeCanvasId)switchProjectCanvas(canvases.find(c=>c.id!==id).id);const ids=new Set(nodes.filter(n=>n.canvasId===id).map(n=>n.id));setNodes(current=>current.filter(n=>!ids.has(n.id)));setEdges(current=>current.filter(e=>!ids.has(e.from.nodeId)&&!ids.has(e.to.nodeId)));setGroups(current=>current.filter(g=>g.canvasId!==id));setCanvases(current=>current.filter(c=>c.id!==id));canvasHistoryRef.current.delete(id); }
@@ -6919,12 +6958,12 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   function importProjectCanvases(project) {const graph=normalizeProjectCanvases(project.graph);const mapping=new Map(graph.canvases.map(c=>[c.id,createNodeId('canvas')]));const remapped=remapImportedGraph(graph);setNodes(current=>[...current,...remapped.nodes.map(n=>({...n,canvasId:mapping.get(n.canvasId)}))]);setEdges(current=>[...current,...remapped.edges]);setGroups(current=>[...current,...remapped.groups.map(g=>({...g,canvasId:mapping.get(g.canvasId)}))]);setCanvases(current=>[...current,...graph.canvases.map(c=>({...c,id:mapping.get(c.id),name:canvasName((project.name||'Imported')+' / '+c.name)}))]);clearUndoStack();setSaveStatus('Imported workflow as canvases');}
 
   function currentGraphHistoryState() {
-    return cloneGraphState({
+    return {
       ...canvasGraph({nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current},activeCanvasRef.current),
       viewport: viewportRef.current,
       selectedNodeIds: selectedNodeIdsRef.current,
       selectedEdgeId: selectedEdgeIdRef.current
-    });
+    };
   }
 
   function pushUndoSnapshot({ nodeDataIds = [], restoreStructure = nodeDataIds.length === 0 } = {}) {
@@ -6934,7 +6973,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         projectId: projectIdRef.current,
         nodeDataIds: [...new Set(nodeDataIds)],
         restoreStructure,
-        snapshot: currentGraphHistoryState()
+        snapshot: cloneGraphState(currentGraphHistoryState(), historyNodeSnapshot)
       }
     ];
     redoStackRef.current = [];
@@ -6964,7 +7003,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const previous = {...previousSlice, ...replaceCanvasGraph({nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current},activeCanvasRef.current,previousSlice)};
     redoStackRef.current = [
       ...redoStackRef.current.slice(-39),
-      { ...entry, snapshot: current }
+      { ...entry, snapshot: cloneGraphState(current, historyNodeSnapshot) }
     ];
     nodesRef.current = previous.nodes;
     edgesRef.current = previous.edges;
@@ -6997,7 +7036,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const next = {...nextSlice, ...replaceCanvasGraph({nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current},activeCanvasRef.current,nextSlice)};
     undoStackRef.current = [
       ...undoStackRef.current.slice(-39),
-      { ...entry, snapshot: current }
+      { ...entry, snapshot: cloneGraphState(current, historyNodeSnapshot) }
     ];
     nodesRef.current = next.nodes;
     edgesRef.current = next.edges;
@@ -8830,7 +8869,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       </aside>
 
       <div className="project-canvas-area">
-      <div className="canvas-navigation-row"><CanvasTabs canvases={canvases} activeId={activeCanvasId} activity={Object.fromEntries(canvases.map(c=>[c.id,{running:nodes.some(n=>n.canvasId===c.id&&nodeIsWorking(n)),error:nodes.some(n=>n.canvasId===c.id&&n.data?.status==='error')}]))} selectedCount={selectedNodeIds.length} outputsCollapsed={false} onSelect={switchProjectCanvas} onAdd={addProjectCanvas} onRename={(id,name)=>setCanvases(current=>current.map(c=>c.id===id?{...c,name:canvasName(name)}:c))} onReorder={(id,index)=>setCanvases(current=>{const next=current.filter(c=>c.id!==id);next.splice(index,0,current.find(c=>c.id===id));return next;})} onDuplicate={id=>editProjectCanvas(()=>duplicateProjectCanvas(id))} onDelete={id=>editProjectCanvas(()=>deleteProjectCanvas(id))} onTransfer={(id,copy)=>editProjectCanvas(()=>transferProjectSelection(id,copy))} /></div>
+      <div className="canvas-navigation-row"><CanvasTabs canvases={canvases} activeId={activeCanvasId} activity={activityByCanvas} selectedCount={selectedNodeIds.length} outputsCollapsed={false} onSelect={switchProjectCanvas} onAdd={addProjectCanvas} onRename={(id,name)=>setCanvases(current=>current.map(c=>c.id===id?{...c,name:canvasName(name)}:c))} onReorder={(id,index)=>setCanvases(current=>{const next=current.filter(c=>c.id!==id);next.splice(index,0,current.find(c=>c.id===id));return next;})} onDuplicate={id=>editProjectCanvas(()=>duplicateProjectCanvas(id))} onDelete={id=>editProjectCanvas(()=>deleteProjectCanvas(id))} onTransfer={(id,copy)=>editProjectCanvas(()=>transferProjectSelection(id,copy))} /></div>
       <div
         ref={canvasRef}
         className={`node-canvas${canvasShadows === "off" ? " canvas-shadows-off" : ""}`}
@@ -8854,6 +8893,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         {outputsCollapsed && <button type="button" className="outputs-restore canvas-panel-tab" title="Show project outputs" aria-label="Show project outputs"
           onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setOutputsCollapsed(false); }}><PanelRightOpen size={17} /></button>}
         <NewtFlowCanvas
+          key={JSON.stringify([projectId, activeCanvasId])}
           ref={flowCanvasRef}
           snapToGrid={snapToGrid}
           graphNodes={visibleGraph.nodes}
@@ -21480,9 +21520,9 @@ function buildIncomingByNode(nodes, edges, { expandBatches = true } = {}) {
   ]))]));
 }
 
-function buildPromptResolvedIncomingByNode(nodes = [], incomingByNode = {}, groups = [], edges = []) {
+function buildPromptResolvedIncomingByNode(nodes = [], incomingByNode = {}, groups = [], edges = [], targets = nodes) {
   const resolved = { ...incomingByNode };
-  nodes.forEach((node) => {
+  targets.forEach((node) => {
     if (node.type !== "imageModel" && node.type !== "videoModel") return;
     resolved[node.id] = promptReferenceIncomingForNode(incomingByNode[node.id] || {}, node, nodes, groups, edges);
   });
@@ -21498,10 +21538,10 @@ function buildConnectedPortKeys(edges) {
   return keys;
 }
 
-function buildReferenceTagHighlights(nodes, incomingByNode, groups = [], edges = []) {
+function buildReferenceTagHighlights(nodes, incomingByNode, groups = [], edges = [], targets = nodes) {
   const highlights = new Map();
 
-  nodes.forEach((node) => {
+  targets.forEach((node) => {
     const incoming = incomingByNode[node.id] || {};
     const textNodePrompt = node.type === "plainText"
       ? node.data.resultText || node.data.text || ""
