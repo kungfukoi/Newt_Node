@@ -23,7 +23,7 @@ export function UpdateButton() {
     const timer = setInterval(check, 8000);
     return () => { stopped = true; clearInterval(timer); };
   }, []);
-  return <>{warning && <div className="workspace-recovery-warning" role="status">{warning} <button onClick={() => saveNow()}>Retry recovery save</button></div>}<button type="button" className={`update-button${ready ? " is-ready" : ""}`} onClick={async () => { window.dispatchEvent(new Event("pagehide")); await saveNow(); window.location.reload(); }}
+  return <>{warning && <div className="workspace-recovery-warning" role="status">{warning} <button onClick={() => saveNow()}>Retry recovery save</button></div>}<button type="button" className={`update-button${ready ? " is-ready" : ""}`} onClick={async () => { window.dispatchEvent(new Event("pagehide")); if (await saveNow()) window.location.reload(); }}
     title={ready ? "A newer version is ready. Click to reload this window." : "Reload this window to pick up the latest changes."}
     aria-label={ready ? "Update ready, reload" : "Reload"}>
     <span aria-hidden="true">↻</span>{ready && <span> Update ready — reload</span>}

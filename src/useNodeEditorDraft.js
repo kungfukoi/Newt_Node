@@ -1,6 +1,6 @@
 import { normalizeProjectCanvases } from "./projectCanvases.js";
 import React from "react";
-import { uiMirrorDraft } from "./uiState.js";
+import { uiGet, uiMirrorDraft } from "./uiState.js";
 
 export const nodeDraftStorageKey = "seedance-node-editor-draft-v1";
 
@@ -20,7 +20,8 @@ export function loadNodeEditorDraft({ initialNodes = [], initialEdges = [], init
   };
 
   try {
-    const parsed = JSON.parse(readNodeEditorDraftValue(storageKey) || "null");
+    const recovered = storageKey === nodeDraftStorageKey && uiGet("draft", null);
+    const parsed = recovered || JSON.parse(readNodeEditorDraftValue(storageKey) || "null");
     if (!parsed || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return fallback;
     const graph = normalizeProjectCanvases({ ...parsed, ...normalizeEditorGraph(parsed.nodes, parsed.edges, parsed.groups) });
     return {
@@ -86,8 +87,8 @@ export function useNodeEditorDraftPersistence(snapshot, { storageKey = nodeDraft
 
     try {
       const serialized = JSON.stringify(pendingSnapshot);
-      writeNodeEditorDraftValue(storageKey, serialized);
       if (storageKey === nodeDraftStorageKey) uiMirrorDraft(serialized);
+      else writeNodeEditorDraftValue(storageKey, serialized);
       pendingDraftSnapshotRef.current = null;
     } catch {
       // Local persistence should never interrupt the node editor.
