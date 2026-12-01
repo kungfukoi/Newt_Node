@@ -19453,7 +19453,7 @@ async function processTextWithOpenAi({ mode = "process", messages = [], text, te
     messages,
     text,
     textInputs,
-    imageDescriptions: imageInputs.map((item, index) => `Image ${index + 1} (${item.label}): ${item.url}`),
+    imageDescriptions: imageInputs.map((item, index) => `Attached image ${index + 1}: ${item.label}`),
     videoDescriptions: videoInputs.map((item, index) => `Video ${index + 1} (${item.label}): ${item.url}`)
   });
   const response = await fetch("https://api.openai.com/v1/responses", {
@@ -19465,7 +19465,9 @@ async function processTextWithOpenAi({ mode = "process", messages = [], text, te
     body: JSON.stringify({
       model,
       instructions: mode === "agent" ? textAgentInstructions() : textProcessingInstructions(),
-      input: prompt
+      input: imageInputs.length
+        ? [{ role: "user", content: await buildMediaAnalysisContent({ inputs: imageInputs, prompt, readLocalAsset }) }]
+        : prompt
     })
   });
   const data = await response.json();

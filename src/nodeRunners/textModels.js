@@ -11,6 +11,7 @@ export async function runTextNodeProcessing({
   workflowContext,
   sourceLabel,
   promptPiecesForSource,
+  storyboardOutputItem,
   text,
   nodeReferences = {},
   generationGroupId = "",
@@ -41,7 +42,7 @@ export async function runTextNodeProcessing({
       ...connectedStyleInputItems(incoming.styleIn, sourceLabel, promptPiecesForSource)
     ],
     imageInputs: [
-      ...connectedMediaInputItems(incoming.imageIn, "image", sourceLabel),
+      ...connectedMediaInputItems(incoming.imageIn, "image", sourceLabel, storyboardOutputItem),
       ...normalizedReferenceInputs(nodeReferences.imageInputs),
       ...(generationContext.imageInputs || [])
     ],
@@ -85,9 +86,14 @@ function connectedStyleInputItems(items = [], sourceLabel, promptPiecesForSource
     .filter((item) => item.text);
 }
 
-function connectedMediaInputItems(items = [], mediaType, sourceLabel) {
+function connectedMediaInputItems(items = [], mediaType, sourceLabel, storyboardOutputItem) {
   return items
-    .map(({ source }) => {
+    .map(({ source, edge }) => {
+      if (mediaType === "image" && source.type === "storyboard") {
+        const item = storyboardOutputItem(source, edge);
+        if (!item?.url) throw new Error("The connected Storyboard image is not ready. Generate the panel or wait for the board to finish assembling, then retry.");
+        return { url: item.url, label: `Storyboard: ${item.label}`, type: "image" };
+      }
       if (!source.data.resultUrl) return null;
       return {
         url: source.data.resultUrl,

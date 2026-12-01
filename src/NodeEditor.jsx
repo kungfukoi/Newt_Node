@@ -6564,6 +6564,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
     if (source.type === "storyboard") {
       if (!storyboardOutputItem(source, { from })?.url) return from.port === storyboardBoardOutputPortId ? "Wait for Storyboard board assembly before connecting it" : "Generate this Storyboard frame before connecting it";
+      if (["text", "textAgent"].includes(target.type) && to.port === "imageIn") return "";
       if (target.type === "preview" && to.port === "sourceIn") return "";
       if (target.type === "storyboard" && ["sceneReferenceIn", "propsIn"].includes(to.port)) return "";
       if (target.type === "autoAspect" && to.port === "imageIn") return "";
@@ -7889,6 +7890,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           workflowContext: requestContext,
           sourceLabel,
           promptPiecesForSource,
+          storyboardOutputItem,
           text: resolvedText,
           nodeReferences,
           generationGroupId
@@ -7927,6 +7929,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           workflowContext: requestContext,
           sourceLabel,
           promptPiecesForSource,
+          storyboardOutputItem,
           text: resolvedText,
           nodeReferences,
           generationGroupId,
