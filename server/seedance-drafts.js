@@ -60,17 +60,29 @@ export function createSeedanceDraftStore({ directory, getKey, jobs, checkOutput 
   async function execute(id, request, resolution) {
     if (deliveries.has(id)) await deliveries.get(id);
     const record = await read(id);
-    const runId = `seedance-finish-${id}`;
+    const baseRunId = `seedance-finish-${id}`;
+    let runId = baseRunId;
     const provider = record.provider || "fal";
     if (!supportsSeedanceDraft(provider)) throw failure(400, "This provider does not support draft finishing.");
     if (!seedanceDraftFinishResolutions(provider).includes(resolution)) {
       throw failure(400, seedanceDraftProviderName(provider) + " supports finishing drafts at 1080p.");
     }
-    const existing = jobs.get(runId);
-    if (existing) {
+    // Keep every paid attempt immutable. Only a new explicit finish operation may
+    // advance past a confirmed failure; replays of that operation stay idempotent.
+    for (let attempt = 0; ; attempt += 1) {
+      runId = attempt ? `${baseRunId}-retry-${attempt}` : baseRunId;
+      const existing = jobs.get(runId);
+      if (!existing) break;
       const startedResolution = existing.seedanceDraftResolution || "1080p";
       if (startedResolution !== resolution) throw failure(409, "This draft already has a " + seedanceDraftFinishLabel(startedResolution) + " finish job.");
-      return existing;
+      if (existing.state === "dismissed" && request.retryFailedFinish === true) {
+        if (!existing.requestId) throw failure(409, "This stopped finish has no confirmed provider job ID. Check the provider before submitting another finish.");
+        return jobs.recover(runId, { action: "resume", scope: existing.scope, acknowledged: true });
+      }
+      if (existing.state !== "failed" || request.retryFailedFinish !== true) return existing;
+      if (typeof request.generationGroupId !== "string" || !request.generationGroupId.trim()
+        || request.generationGroupId.length > 180) throw failure(400, "A new finish operation ID is required to retry a failed finish.");
+      if (existing.groupId === request.generationGroupId) return existing;
     }
     const key = String(getKey(provider) || "").trim();
     if (!key || providerKeyFingerprint(key) !== record.keyFingerprint) throw failure(400, `Enable the original ${seedanceDraftProviderName(provider)} API key used for this draft before finishing it.`);

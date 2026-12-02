@@ -1,5 +1,32 @@
 // Batch expansion is for processors. A viewer needs one producer with all of
 // its results, rather than one synthetic source per entry.
+export function previewStarKey(item) {
+  return JSON.stringify([item.sourceNodeId, item.sourcePort, item.type, item.url, item.occurrence]);
+}
+
+export function previewStarReferences(source) {
+  const occurrences = new Map();
+  return (source?.items || []).map(item => {
+    const key = JSON.stringify([item.type, item.url]);
+    const occurrence = occurrences.get(key) || 0;
+    occurrences.set(key, occurrence + 1);
+    return { sourceNodeId: source.sourceNodeId, sourcePort: source.sourcePort, type: item.type, url: item.url, occurrence };
+  });
+}
+
+export function togglePreviewStarItems(stars, item) {
+  const items = Array.isArray(stars) ? stars.filter(value => value && typeof value.url === "string") : [];
+  const key = previewStarKey(item);
+  return items.some(value => previewStarKey(value) === key)
+    ? items.filter(value => previewStarKey(value) !== key) : [...items, item];
+}
+
+export function remapPreviewStars(data, idMap) {
+  if (!Array.isArray(data.previewStarredItems)) return data;
+  return { ...data, previewStarredItems: data.previewStarredItems.filter(Boolean).map(item => ({ ...item,
+    sourceNodeId: idMap.get(item.sourceNodeId) || item.sourceNodeId })) };
+}
+
 export function groupPreviewConnections(connections = []) {
   const groups = new Map(), result = [];
   for (const connection of connections) {

@@ -1,5 +1,9 @@
 # NewtNode Architecture
 
+`src/previewSelection.js` owns durable Preview star identities/toggling and producer-ID remapping. `NodeEditor.jsx` writes `previewStarredItems` through normal node updates and undo snapshots; `workflowState.js` remaps imported producer IDs. Star records keep asset URLs as ordinary fields for package rewriting and survive workflow persistence independently of React component lifetime.
+
+Seedance draft finishing keeps the stable initial completion ID and appends `-retry-N` for a new explicit finish after confirmed failure. `server/seedance-drafts.js` walks retained attempts and uses the action's generation group to deduplicate replays. It preserves the original draft/provider/key/resolution and returns active, uncertain, dismissed or completed attempts without resubmission. `src/nodeRunners/seedanceDraft.js` opts explicit Finish actions into this retry behavior.
+
 `src/textAgentGenerationContext.js` reads bounded downstream result context from the captured graph for standalone Text Agent requests. `nodeRunners/textModels.js` submits that context through existing structured text/image/video inputs, preserving provider routing, media analysis, History and cost accounting. NodeEditor excludes this context for isolated batch entries. Image and Video Model result items retain their submitted `prompt` for later feedback; legacy items need no migration.
 
 `stylefinder-catalog.js` derives category choices from the source index and created-look metadata. It also exposes Characters when the active tags include it. Both filtering and search use tags after local curation overrides are applied.
@@ -655,3 +659,5 @@ Commercial, Starred and named catalogs expose a minimal drag grip immediately be
 Lookbook uses Newt yellow (#ddc631) and translucent yellow for focus, hover, selection, action borders, links and scrollbars; error styling retains its semantic color. Source and category controls use `LookbookSelect.jsx` instead of native popup menus so their option highlights match the app on Windows and macOS. Controls support keyboard navigation, typeahead, Escape, blur/outside-click dismissal and accessible combobox/listbox semantics.
 
 The details popup exposes direct save, Mood Board and Use in Style actions. The Select style button, empty selection helper copy, Selected view and unused bulk-selection actions are hidden for now.
+
+An explicit Draft Finish action on a stopped, accepted completion resumes tracking its original provider job ID after verifying its original credential. It does not submit another generation. Stopped completions without a recorded provider ID remain blocked for manual verification.

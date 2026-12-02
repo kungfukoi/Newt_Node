@@ -1,5 +1,9 @@
 # NewtNode Development Standards
 
+Preview thumbnail stars persist in the Preview node's `previewStarredItems`, keyed by producer, port, media type, managed asset URL and duplicate occurrence. Save, autosave, refresh, reopen, undo/redo and copied/imported graphs retain stars; remap copied producer IDs and package asset URLs normally. Stars are workflow annotations and never change producer results or submit provider work. Legacy session-only stars cannot be reconstructed after the component unmounts.
+
+Seedance draft Finish may explicitly retry a confirmed failed completion with the original provider/key, resolution and unexpired draft. Preserve every failed attempt in a separate durable record and deduplicate repeated requests for the same finish action. Never resubmit active, uncertain, dismissed or completed attempts. Finishing retains the draft's audio settings.
+
 ReFrame (`cameraCoverage`) is temporarily hidden from the add-node catalog. Keep its registration and existing saved nodes, connections, media and recovery behavior available for later use.
 
 Native dropdown menus inside nodes use the light system palette (gray background and dark text), independently of the app's dark theme. Keep native keyboard navigation and selection behavior.
@@ -1478,3 +1482,5 @@ Commercial, Starred and named catalogs expose a minimal drag grip immediately be
 Lookbook uses Newt yellow (#ddc631) and translucent yellow for focus, hover, selection, action borders, links and scrollbars; error styling retains its semantic color. Source and category controls use `LookbookSelect.jsx` instead of native popup menus so their option highlights match the app on Windows and macOS. Controls support keyboard navigation, typeahead, Escape, blur/outside-click dismissal and accessible combobox/listbox semantics.
 
 The details popup exposes direct save with a remembered collection destination, Mood Board and Use in Style actions. Tile checkboxes and a bulk Add to collection action are available; Create Look sits beside that action beneath the catalog. The Select style button, empty selection helper copy and Selected view remain hidden.
+
+An explicit Draft Finish action on a stopped, accepted completion resumes tracking its original provider job ID after verifying its original credential. It does not submit another generation. Stopped completions without a recorded provider ID remain blocked for manual verification.

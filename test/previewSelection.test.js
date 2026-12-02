@@ -1,7 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { previewSelectionForNode, groupPreviewConnections } from "../src/previewSelection.js";
+import { previewSelectionForNode, groupPreviewConnections, previewStarKey, previewStarReferences, togglePreviewStarItems } from "../src/previewSelection.js";
+import { cloneGraphState, remapImportedGraph, workflowStateFingerprint } from "../src/workflowState.js";
+
+test("Preview stars survive workflow serialization, graph imports and new results", () => {
+  const source = { sourceNodeId: "producer", sourcePort: "videoOut", items: [
+    { url: "/outputs/first.mp4", type: "video" }, { url: "/outputs/second.mp4", type: "video" }, { url: "/outputs/first.mp4", type: "video" }
+  ] };
+  const refs = previewStarReferences(source);
+  let stars = togglePreviewStarItems(undefined, refs[0]);
+  stars = togglePreviewStarItems(stars, refs[2]);
+  assert.equal(stars.length, 2);
+  const graph = { nodes: [{ id: "producer", type: "videoModel", x: 0, y: 0, data: {} },
+    { id: "viewer", type: "preview", x: 300, y: 0, data: { previewStarredItems: stars } }], edges: [], groups: [] };
+  const restored = cloneGraphState(JSON.parse(JSON.stringify(graph)));
+  assert.deepEqual(restored.nodes[1].data.previewStarredItems, stars);
+  const fingerprint = workflowStateFingerprint(graph);
+  assert.notEqual(workflowStateFingerprint({ ...graph, nodes: [graph.nodes[0], { ...graph.nodes[1], data: { previewStarredItems: [] } }] }), fingerprint);
+  const appendedRefs = previewStarReferences({ ...source, items: [...source.items, { url: "/outputs/new.mp4", type: "video" }] });
+  assert.equal(previewStarKey(appendedRefs[2]), previewStarKey(stars[1]));
+  const copied = remapImportedGraph(restored);
+  assert.equal(copied.nodes[1].data.previewStarredItems[0].sourceNodeId, copied.nodes[0].id);
+  assert.equal(stars[0].sourceNodeId, "producer");
+  assert.deepEqual(togglePreviewStarItems(stars, refs[0]), [refs[2]]);
+  assert.notEqual(previewStarKey({ ...refs[0], sourceNodeId: "other" }), previewStarKey(refs[0]));
+});
 
 test("Preview groups expanded model batch results under the real producer", () => {
   const producer = { id: "model", type: "videoModel", data: { resultItems: [0, 1, 2].map(index => ({ url: `/${index}.mp4`, type: "video" })) } };

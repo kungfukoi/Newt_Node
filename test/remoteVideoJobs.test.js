@@ -537,3 +537,26 @@ test("permission-failed saves pause and resume the same generated video without 
   const immutable = JSON.parse(await readFile(path.join(f.filePath + '.d', files.find(name => name.endsWith('.spec.json'))), 'utf8'));
   assert.equal(immutable.body.outputTargetPath, '/inaccessible/share');
 });
+
+
+test("stopped accepted jobs resume original provider tracking across restart without resubmission", async t => {
+  let posts = 0, ready = false;
+  const f = await fixture(t, { adapter: async () => ({ submit: async () => { posts++; return { requestId: "paid-original" }; }, poll: async () => ready ? { remote: video } : { state: "running", providerStatus: "processing" } }) });
+  let service = await f.open();
+  await service.create("resume-stopped", spec); await service.step("resume-stopped");
+  await service.stopNode({ scope: remoteVideoScope(spec.body), nodeId: "n" });
+  await service.close(); service = await f.open();
+  const input = { action: "resume", scope: remoteVideoScope(spec.body), acknowledged: true };
+  await assert.rejects(service.recover("resume-stopped", { ...input, scope: "other" }), /different workflow/);
+  await assert.rejects(service.recover("resume-stopped", { ...input, acknowledged: false }), /Confirm/);
+  await service.recover("resume-stopped", input);
+  assert.equal(service.get("resume-stopped").requestId, "paid-original");
+  assert.equal(service.get("resume-stopped").finishedAt, null);
+  ready = true; await service.step("resume-stopped");
+  assert.equal(service.get("resume-stopped").state, "completed");
+  assert.equal(posts, 1);
+  await service.create("never-submitted", spec);
+  await service.stopNode({ scope: remoteVideoScope(spec.body), nodeId: "n" });
+  await assert.rejects(service.recover("never-submitted", input), /idle/);
+  assert.equal(posts, 1);
+});

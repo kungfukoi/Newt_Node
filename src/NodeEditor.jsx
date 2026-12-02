@@ -272,7 +272,7 @@ import {
 } from "./mediaAssets.js";
 import { appendResultItems, existingResultItemsForNode, normalizedResultItems, replacementResultItems } from "./mediaResults.js";
 import { embeddedAudioOutputPortId, videoNodeOutputKind, videoNodeOutputLabel, videoNodeOutputPortDefinitions } from "./videoNodeOutputs.js";
-import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes } from "./previewSelection.js";
+import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes, previewStarKey, previewStarReferences, togglePreviewStarItems, remapPreviewStars } from "./previewSelection.js";
 import {
   adjacentPreviewLayoutItem,
   previewLayoutDropBeforeId,
@@ -7126,6 +7126,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     });
     const pastedNodeMap = new Map(pastedNodes.map((node) => [node.id, node]));
     for (const node of pastedNodes) {
+      if (node.type === "preview") node.data = remapPreviewStars(node.data, idMap);
       if (node.type !== "batch") continue;
       const remap = key => { for (const [oldId, newId] of idMap) if (key.startsWith(`${oldId}:`)) return `${newId}${key.slice(oldId.length)}`; return key; };
       node.data.batchOrder = (node.data.batchOrder || []).map(remap);
@@ -12344,7 +12345,6 @@ function NodeBody({
   modelProviderAvailability = {},
   showPriceSnapshot = true
 }) {
-  const [starredPreviewItems, setStarredPreviewItems] = React.useState(null);
   const workflowContext = generationScope || {};
   const config = node.type === "batch" ? { ...getNodeConfig(node.type), input: inputPortDefinitionsForNode(node), output: outputPortDefinitionsForNode(node) } : getNodeConfig(node.type);
   if (isRunnableNode(node) && node.type !== "assembly") incoming = representativeBatchIncoming(incoming);
@@ -14148,6 +14148,8 @@ function NodeBody({
     const previewItems = previewSource?.items || [];
     const thumbnailIndexes = newestPreviewItemIndexes(previewItems);
     const activeThumbnailIndex = thumbnailIndexes.indexOf(previewIndex);
+    const starReferences = previewStarReferences(previewSource);
+    const starredPreviewItems = new Set((Array.isArray(node.data.previewStarredItems) ? node.data.previewStarredItems : []).filter(Boolean).map(previewStarKey));
     const previewThumbOccurrences = new Map();
     const thumbnailKeys = previewItems.map((item) => {
       const mediaKey = JSON.stringify([previewSource.id, item.type, item.url]);
@@ -14218,14 +14220,10 @@ function NodeBody({
       return (position + offset + thumbnailIndexes.length) % thumbnailIndexes.length;
     }
 
-    function togglePreviewStar(event, key) {
+    function togglePreviewStar(event, index) {
       event.stopPropagation();
-      setStarredPreviewItems((current) => {
-        const next = new Set(current);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
+      onUndoSnapshot?.();
+      onUpdate(node.id, { previewStarredItems: togglePreviewStarItems(node.data.previewStarredItems, starReferences[index]) });
     }
 
     function previewLayoutDropAllowed(event) {
@@ -14443,8 +14441,8 @@ function NodeBody({
                             className="preview-thumb-star"
                             title="Toggle star"
                             aria-label={`Star preview ${index + 1}${name ? `: ${name}` : ""}`}
-                            aria-pressed={starredPreviewItems?.has(key) ?? false}
-                            onClick={(event) => togglePreviewStar(event, key)}
+                            aria-pressed={starredPreviewItems.has(previewStarKey(starReferences[index]))}
+                            onClick={(event) => togglePreviewStar(event, index)}
                           >
                             <Star size={13} aria-hidden="true" />
                           </button>
