@@ -1,3 +1,4 @@
+import { retainFilmDirectorStyleTransferOverride } from "./filmDirectorStyleTransfer.js";
 import { filmDirectorUsesReference } from "./filmDirectorScenes.js";
 
 export const filmDirectorInputPortId = "directorIn";
@@ -23,7 +24,7 @@ export function composeFilmDirectorPrompt({ directorPrompt, connectedPrompt, fal
   const supplemental = String(connectedPrompt || fallbackPrompt || "").trim();
   if (!director) return supplemental;
   if (!supplemental || supplemental === director || director.includes(supplemental)) return director;
-  return `${director}\n\nAdditional direction:\n${supplemental}`;
+  return retainFilmDirectorStyleTransferOverride(`${director}\n\nAdditional direction:\n${supplemental}`);
 }
 
 export function filmDirectorReferenceIsActive(directorData = {}, {
@@ -62,7 +63,7 @@ export function applyFilmDirectorImageOverrides({ prompt, styleInstructions = []
       ].join("\n")
     : "";
 
-  return [basePrompt, styleOverride, cameraOverride].filter(Boolean).join("\n\n");
+  return retainFilmDirectorStyleTransferOverride([basePrompt, styleOverride, cameraOverride].filter(Boolean).join("\n\n"));
 }
 
 export function explicitFilmDirectorImageIncoming(incoming = {}) {

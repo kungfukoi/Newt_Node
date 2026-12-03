@@ -7,7 +7,8 @@ export function mergeSeedanceDirectorReferences({
   directorReferences = [],
   limit = seedanceImageReferenceLimit
 } = {}) {
-  const directorItems = directorReferences.map((reference) => ({
+  const orderedReferences = [...directorReferences.filter(item => item?.type === "style"), ...directorReferences.filter(item => item?.type !== "style")];
+  const directorItems = orderedReferences.map((reference) => ({
     url: reference?.url,
     label: reference?.tag || reference?.label
   }));
@@ -15,6 +16,11 @@ export function mergeSeedanceDirectorReferences({
     url,
     label: directLabels[index]
   }));
+  const effectiveLimit = Math.max(0, Number(limit) || seedanceImageReferenceLimit);
+  if (directorReferences.some(item => item?.type === "style")
+    && new Set([...directorItems, ...directItems].map(item => String(item?.url || "").trim()).filter(Boolean)).size > effectiveLimit) {
+    throw new Error(`StyleTransfer exceeds the model's ${effectiveLimit}-image reference limit. Reduce connected references or select Seedance 2.5; no scene or moodboard reference was dropped.`);
+  }
   const seen = new Set();
   const references = [...directorItems, ...directItems]
     .filter((item) => {
@@ -23,7 +29,7 @@ export function mergeSeedanceDirectorReferences({
       seen.add(url);
       return true;
     })
-    .slice(0, Math.max(0, Number(limit) || seedanceImageReferenceLimit));
+    .slice(0, effectiveLimit);
 
   return {
     urls: references.map((item) => item.url),

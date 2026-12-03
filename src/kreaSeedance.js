@@ -1,3 +1,4 @@
+import { filmDirectorStyleTransferMarker } from "./filmDirectorStyleTransfer.js";
 import { applyPricingQuote } from "./pricingCatalog.js";
 import {
   extractKreaJobResultUrl,
@@ -87,6 +88,13 @@ export function compactKreaSeedancePrompt(prompt, maxLength = kreaSeedancePrompt
   const budget = Math.max(400, Number(maxLength) || kreaSeedancePromptBudget);
   if (utf8Length(normalized) <= budget) return normalized;
 
+  const styleBlock = normalized.match(/STYLETRANSFER OVERRIDE:[^\n]+/)?.[0];
+  if (styleBlock) {
+    const body = normalized.split(styleBlock).join("").trim();
+    const remaining = budget - utf8Length(styleBlock) - 2;
+    if (remaining < 400) throw new Error(`${filmDirectorStyleTransferMarker} exceeds the provider prompt budget. Reduce moodboard references.`);
+    return `${compactKreaSeedancePrompt(body, remaining)}\n\n${styleBlock}`;
+  }
   const supplementalIndex = normalized.lastIndexOf(additionalDirectionMarker);
   if (supplementalIndex < 0) return compactDirectorText(normalized, budget);
 

@@ -1,3 +1,4 @@
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride } from "../src/filmDirectorStyleTransfer.js";
 import { projectGraphForStorage } from "../src/projectCanvases.js";
 import { writeVectorDelivery } from "./vector-delivery.js";
 import { createIdeogramVectorService } from "./ideogram-vector.js";
@@ -4107,6 +4108,8 @@ app.post("/api/node/run-skill-director", async (req, res) => {
     const styleInputs = normalizedMediaInputs(req.body.styleInputs, "style", Infinity);
     const videoInputs = normalizedMediaInputs(req.body.videoInputs, "video", Infinity).slice(-1);
     const approach = normalizeFilmDirectorApproach(req.body.approach);
+    const styleTransferError = filmDirectorStyleTransferError(approach, styleInputs);
+    if (styleTransferError) return res.status(400).json({ error: styleTransferError });
     const audioInputs = filmDirectorSupportsMusic(approach)
       ? normalizedMediaInputs(req.body.audioInputs, "audio", Infinity).slice(-1)
       : [];
@@ -6941,6 +6944,12 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
       return res.status(400).json({ error: "Prompt is required." });
     }
 
+    const styleTransferError = filmDirectorStyleTransferError(req.body.filmDirector?.approach,
+      (req.body.filmDirector?.references || []).filter(item => item?.type === "style"),
+      [...(req.body.startFrameUrls || []), ...(req.body.endFrameUrls || [])]);
+    if (styleTransferError) return res.status(400).json({ error: styleTransferError });
+    const styleTransferOverride = filmDirectorStyleTransferOverride(req.body.filmDirector?.references || []);
+    if (styleTransferOverride) prompt = `${prompt}\n\n${styleTransferOverride}`;
     const selectedVideoModel = resolveVideoModel(req.body.model);
     const requestedSeedanceProvider = runtimeModelProviderPreferences.seedance;
     const seedanceExtend = isSeedance25Model(selectedVideoModel.displayName) && req.body.seedanceExtend === true;
@@ -8528,7 +8537,7 @@ async function runKlingO3Video(req, res, { prompt, selectedVideoModel, variant =
   const imageReferences = uniqueKlingReferences([
     ...rawImageUrls.map((url, index) => ({ url, label: rawImageLabels[index] })),
     ...directorReferences
-      .filter((item) => item?.type === "location")
+      .filter((item) => item?.type === "location" || item?.type === "style")
       .map((item) => ({ url: item.url, label: item.tag }))
   ]).filter(({ url }) => !characterUrlSet.has(url) && !propUrlSet.has(url));
   const rawVideoUrls = Array.isArray(req.body.referenceVideoUrls) ? req.body.referenceVideoUrls : [];
@@ -8551,6 +8560,9 @@ async function runKlingO3Video(req, res, { prompt, selectedVideoModel, variant =
       name: cleanReferenceName(item.label) || `Video${index + 1}`
     }))
   ].slice(0, referenceLimit);
+  if (directorReferences.some(item => item.type === "style") && characterReferences.length + propReferences.length + videoReferences.length + imageReferences.length > referenceLimit) {
+    throw new Error(`StyleTransfer references exceed Kling's ${referenceLimit}-reference limit. Reduce connected references or select Seedance 2.5.`);
+  }
   const remainingReferenceSlots = Math.max(0, referenceLimit - elementSources.length);
   const imageSources = imageReferences.slice(0, remainingReferenceSlots);
   const imageNames = normalizeReferenceNames(imageSources.map((item) => directorTagForUrl.get(item.url) || item.label), imageSources.length, "Image");
@@ -8938,7 +8950,8 @@ function buildKlingFilmDirectorMultiPrompt({ filmDirector, fullPrompt, durationS
   const maxShotCount = Math.max(1, Math.min(6, durationSeconds));
   const groups = groupKlingFilmDirectorCuts(cuts, maxShotCount);
   const durations = distributeKlingShotDurations(durationSeconds, groups.length);
-  const additionalDirection = String(fullPrompt || "").replace(String(filmDirector.finalPrompt || ""), "").trim();
+  const additionalDirection = String(fullPrompt || "").replace(String(filmDirector.finalPrompt || ""), "")
+    .replace(/STYLETRANSFER OVERRIDE:[^\n]+/g, "").trim();
   const globalDirection = dedupeSkillDirectorInstructions([
     filmDirector.styleDirection,
     filmDirector.cameraDirection,
@@ -8951,7 +8964,7 @@ function buildKlingFilmDirectorMultiPrompt({ filmDirector, fullPrompt, durationS
       `${cut.shotFrame}, ${cut.shotType}, ${cut.cameraMovement}: ${cut.description}`
     )).join(" Then ");
     return {
-      prompt: rewriteKlingReferenceMentions(clipSkillDirectorText([shotDirection, globalDirection].filter(Boolean).join(" "), 2300), mentionMap),
+      prompt: rewriteKlingReferenceMentions(clipSkillDirectorText([filmDirectorStyleTransferOverride(filmDirector.references, { compact: true }), shotDirection, globalDirection].filter(Boolean).join("\n"), 2300), mentionMap),
       duration: durations[index]
     };
   });
@@ -18599,9 +18612,10 @@ async function runFilmDirectorDraft({
     ...item,
     label: `Visual style reference ${index + 1}`,
     tag: `StyleReference${index + 1}`,
-    description: ""
+    description: "",
+    type: normalizeFilmDirectorApproach(approach) === "style-transfer" ? "style-transfer" : "style"
   }));
-  const visualInputs = action === "style"
+  const visualInputs = action === "style" || normalizeFilmDirectorApproach(approach) === "style-transfer"
     ? [...characterInputs, ...locationInputs, ...elementInputs, ...anonymizedStyleInputs]
     : [...characterInputs, ...locationInputs, ...elementInputs];
   const referenceLines = skillDirectorSceneReferenceLines({ characterInputs, locationInputs, elementInputs });
@@ -18710,6 +18724,7 @@ async function runFilmDirectorDraft({
       ].join(" ")
     });
     const revisionPrompt = [
+      filmDirectorApproachDirective(approach),
       musicContext ? `Connected music is available (apply only for Music Video or Montage):\n${musicContext}\n${filmDirectorAudioPolicyPrompt("full", approach, true)}` : "No active music file is connected. Do not switch to Music Video; a connected audio file is required. Montage may remain without music.",
       referenceVideoMode === "extend"
         ? filmDirectorExtendInstructionForApproach(approach)
@@ -19549,6 +19564,9 @@ function skillDirectorVisionInstructionForType(type) {
   }
   if (type === "element") {
     return "For Props assets: Describe these images as concise visual prompt context. Focus on object, materials, and any important object details.";
+  }
+  if (type === "style-transfer") {
+    return "For StyleTransfer Mood Board assets: Analyze the actual rendering medium, illustration technique, linework, edge treatment, shape language, shading, palette, lighting treatment, surface marks, texture, and detail density. Preserve strong stylization exactly; never reduce it to cinematic mood or realism. The board controls style ONLY: all subjects, identity, proportions, wardrobe, objects, setting, action and composition come from connected scene inputs and the prompt. Exclude board subjects, collage borders, labels and story content.";
   }
   if (type === "style") {
     return "For Mood Board assets: Describe these images as concise visual prompt context for abstract cinematic style only. Focus on cinematic look, tone, pacing, lighting mood, color behavior, texture, atmosphere, image quality, and color grade. Do not describe, name, or reuse literal objects, subjects, locations, people, props, compositions, or story content.";

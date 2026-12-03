@@ -1,3 +1,4 @@
+import { filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride } from "./filmDirectorStyleTransfer.js";
 import { CanvasTabs } from "./components/CanvasTabs.jsx";
 import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
 import { vectorOutputSource } from "./outputExport.js";
@@ -21837,14 +21838,14 @@ function directorPackageConnections(items = []) {
 
 function connectedDirectorPackageText(items = [], incomingByNode = {}) {
   return directorPackageConnections(items)
-    .map(({ source }) => filmDirectorIsStillDuration(source.data.skillDurationSeconds || source.data.durationSeconds)
-      ? source.data.resultText
-      : applyFilmDirectorAudioPolicyToPrompt(
-          source.data.resultText,
-          source.data.skillDirectorAudioMode,
-          source.data.skillApproach,
-          filmDirectorUsesMusic(source.data.skillApproach, connectedAssetItems(incomingByNode[source.id]?.musicIn).slice(-1))
-        ))
+    .map(({ source }) => {
+      const prompt = filmDirectorIsStillDuration(source.data.skillDurationSeconds || source.data.durationSeconds)
+        ? source.data.resultText
+        : applyFilmDirectorAudioPolicyToPrompt(source.data.resultText, source.data.skillDirectorAudioMode, source.data.skillApproach,
+            filmDirectorUsesMusic(source.data.skillApproach, connectedAssetItems(incomingByNode[source.id]?.musicIn).slice(-1)));
+      const style = filmDirectorStyleTransferOverride(filmDirectorStyleTransferReferences(source.data.skillApproach, connectedAssetItems(incomingByNode[source.id]?.styleIn)));
+      return [prompt, style].filter(Boolean).join("\n\n");
+    })
     .filter(Boolean)
     .join("\n\n");
 }
@@ -21866,6 +21867,7 @@ function directorSceneUsesConnection(directorSource, itemSource, type = "image",
 
 function directorReferenceBindingText(references = []) {
   const bindings = references.map((reference) => {
+    if (reference.type === "style") return `Use ${reference.tag} only as the authoritative rendering style reference, never as scene content or a starting frame.`;
     if (reference.type === "character") return `Use ${reference.tag} as the character identity reference.`;
     if (reference.type === "location") return `Use ${reference.tag} as the exact location and stage reference.`;
     return `Use ${reference.tag} as a prop reference.`;
@@ -21884,6 +21886,7 @@ function directorPackageForVideo(source = null, incomingByNode = {}) {
   const locationItems = directorIncoming.locationIn || [];
   const propItems = directorIncoming.imageIn || [];
   const references = [
+    ...filmDirectorStyleTransferReferences(source.data.skillApproach, connectedAssetItems(directorIncoming.styleIn)),
     ...characterItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "character", characterItems.length)).map(({ source: itemSource }) => ({
       type: "character",
       tag: characterTag(itemSource),
@@ -21902,7 +21905,8 @@ function directorPackageForVideo(source = null, incomingByNode = {}) {
   ].filter((item) => item.tag && item.url);
   const finalPrompt = [
     applyFilmDirectorAudioPolicyToPrompt(source.data.resultText, source.data.skillDirectorAudioMode, source.data.skillApproach, usesMusic),
-    directorReferenceBindingText(references)
+    directorReferenceBindingText(references),
+    filmDirectorStyleTransferOverride(references)
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -21981,6 +21985,7 @@ function directorVisualPackages(directorItems = [], incomingByNode = {}) {
     const characterItems = directorIncoming.characterIn || [];
     return {
       imageItems: [
+        ...(normalizeFilmDirectorApproach(source.data.skillApproach) === "style-transfer" ? directorIncoming.styleIn || [] : []),
         ...locationItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "location", locationItems.length)),
         ...propItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "element", propItems.length))
       ],

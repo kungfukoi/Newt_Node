@@ -1,3 +1,4 @@
+import { filmDirectorStyleTransferError } from "../filmDirectorStyleTransfer.js";
 import { useEffect, useRef } from "react";
 import TextSplitDivider from "./TextSplitDivider.jsx";
 import { textAgentSplitRatio } from "../textAgent.js";
@@ -531,7 +532,8 @@ export function SkillDirectorNodeBody({
   const musicPort = !musicAvailable
     ? { ...musicInputPort, disabled: true, disabledReason: "Music is available for Music Video and Montage only" }
     : running ? { ...musicInputPort, disabled: true, disabledReason: "Wait for the Director task to finish" } : setupInputPort(musicInputPort);
-  const musicError = filmDirectorMusicVideoError({ approach: approachValue, audioInputs: musicInputs, videoModel: videoModelValue });
+  const musicError = filmDirectorMusicVideoError({ approach: approachValue, audioInputs: musicInputs, videoModel: videoModelValue })
+    || filmDirectorStyleTransferError(approachValue, (incoming.styleIn || []).map(({ source }) => ({ url: source?.data?.resultUrl })));
   const musicSetupSignature = musicAvailable ? filmDirectorInputSourceSignature(incoming.musicIn?.slice(-1), "music") : "";
   const musicChanged = String(node.data.skillDirectorLockedMusicSignature || "") !== musicSetupSignature;
   const referenceVideoOptions = normalizeFilmDirectorReferenceVideoOptions(node.data.skillDirectorReferenceVideoOptions);
@@ -1203,6 +1205,7 @@ export function SkillDirectorNodeBody({
                 </button>
               </NodeRow>
             </div>
+            {approachValue === "style-transfer" && <p className="node-note">Mood Board controls rendering style only, overriding all other styles. Subjects and action come from your inputs and prompt. Seedance 2.5 reference generation is recommended.</p>}
             {musicError && <p role="alert" className="error">{musicError}</p>}
 
             <div className={`skill-director-video-options ${hasReferenceVideo ? "active" : "disabled"}`} aria-label="Reference video options">

@@ -1,5 +1,6 @@
 export const filmDirectorApproachOptions = Object.freeze([
   { value: "cinematic", label: "Cinematic" },
+  { value: "style-transfer", label: "StyleTransfer" },
   { value: "vintage", label: "Vintage" },
   { value: "camcorder", label: "Camcorder" },
   { value: "animation", label: "Animation" },
@@ -11,7 +12,8 @@ export const filmDirectorApproachOptions = Object.freeze([
 ]);
 
 export function normalizeFilmDirectorApproach(value = "", fallback = "cinematic") {
-  const normalized = String(value || "").trim().toLowerCase();
+  const raw = String(value || "").trim().toLowerCase();
+  const normalized = ["styletransfer", "style_transfer"].includes(raw) ? "style-transfer" : raw;
   const valid = (candidate) => filmDirectorApproachOptions.some((option) => option.value === candidate);
   return valid(normalized) ? normalized : valid(fallback) ? fallback : "cinematic";
 }
@@ -21,6 +23,7 @@ export function filmDirectorApproachChanged(data = {}) {
 
 export function filmDirectorDefaultCameraDirection(approach = "cinematic") {
   const additionalDirections = {
+    "style-transfer": "Use readable staging and camera choreography suited to the moodboard medium. Preserve its graphic depth, shapes and silhouettes without imposing photographic lenses, depth of field or live-action camera artifacts.",
     camcorder: "Keep the camera in first-person POV at the operator's eye level, facing forward through the location. Use unstable but readable handheld camcorder movement, hesitant advances, searching pauses, and small nervous corrections. A flashlight held by the unseen operator provides the scene lighting; its beam follows the operator with plausible hand lag, revealing fragments amid deep darkness. Build suspense with long searching holds, then motivated sudden whip pans from the forward view into an extreme close-up of a nearby established detail, face, or threat. Stage the close-up within physically reachable distance; a pan changes direction, not distance, so explicitly motivate any approach or subject movement. Retain spatial continuity through motion blur and brief autofocus/exposure recovery, then settle long enough to read the reveal. Never switch to an external observer or reverse selfie view unless requested. For Still, describe one static POV frame rather than a whip-pan sequence.",
     photography: "Compose a decisive still frame with intentional camera position, lens perspective, depth of field, subject pose, clean silhouettes, balanced visual hierarchy and precise control of light. Treat camera direction as framing and capture decisions rather than temporal movement.",
     "stop-motion": "Use readable miniature-set staging and deliberate locked-off compositions or small frame-by-frame camera increments. Preserve handmade pose changes, clean silhouettes and consistent spatial direction within each action.",
@@ -43,6 +46,8 @@ export const filmDirectorVisualSceneRules =
 
 export function filmDirectorSceneRules(approach = "cinematic") {
   switch (normalizeFilmDirectorApproach(approach)) {
+    case "style-transfer":
+      return "Scene rules: StyleTransfer. The connected moodboard is the sole visual-style authority over ALL other style inputs. Match its exact medium, linework, shapes, palette, shading, texture and detail density across every frame. Re-render scene assets in that style while preserving recognizable identity, content and continuity. Do not copy collage layouts, borders, text or reference subjects. No automatic live-action realism, cinematic grain or glossy CGI.";
     case "camcorder":
       return "Scene rules: Suspenseful first-person found-footage horror recorded on an old consumer VHS camcorder. The unseen operator's POV flashlight is the scene's only motivated light, with a narrow moving hotspot, harsh near-field falloff, clipped beam highlights, deep crushed shadows, and darkness beyond its reach. Low-resolution interlaced video, chroma noise, color bleeding, subdued tracking instability, occasional tape dropout, inconsistent white balance, autofocus hunting, uneven auto-exposure, wide-angle barrel distortion, and smeared handheld motion. Preserve readable reveals, real geography, asset identity, and plausible physical movement. No polished cinema lighting, beauty fill, artificial film grain, visible recording device, decorative glitch overlays, timestamps, REC icons, subtitles, or unrequested text. Keep the selected audio policy.";
     case "photography":
@@ -66,6 +71,8 @@ export function filmDirectorSceneRules(approach = "cinematic") {
 
 export function filmDirectorApproachDirective(approach = "cinematic") {
   switch (normalizeFilmDirectorApproach(approach)) {
+    case "style-transfer":
+      return "Selected approach: StyleTransfer. Require a connected moodboard and use it as the absolute visual rendering authority, overriding ALL conflicting style directions from any other input, including stylized character sheets and reference videos. Extract and describe the actual medium, line weight, edge treatment, shape simplification, shading method, palette, lighting design, texture and detail density. Preserve extreme illustration or stylization at full strength; do not translate it into cinematic atmosphere or photorealism. Preserve scene content and recognizable character identity while re-rendering every asset in the board medium. Transfer style only, never the board subjects, framing, collage, labels or borders. Subjects, identity, wardrobe, setting and action come exclusively from connected scene inputs and the prompt. Keep the look stable across shots and motion, and obey the selected audio policy.";
     case "camcorder":
       return "Selected approach: Camcorder. Direct suspenseful first-person POV found-footage horror as if the viewer is the unseen person carrying an old handheld consumer VHS camcorder and flashlight. Preserve the user's scene, supplied characters, location, and props rather than inventing a monster or unrelated scare. Reveal the location through a narrow POV flashlight beam that follows the operator's hand with believable lag, bright close hotspots, rapid light falloff, clipped highlights, and deep surrounding darkness; do not introduce cinematic fill or unexplained light sources. Build dread through hesitant forward movement, prolonged searching holds, partial occlusion, uncertain negative space, and delayed visual reveals. At motivated scares or discoveries, whip-pan from the forward-facing view to an extreme close-up of a nearby established subject or detail, using abrupt handheld rotation, directional motion smear, brief focus hunting and exposure recovery, then a readable settling hold. A whip pan does not change camera distance: stage the subject close by or explicitly describe the operator approaching or the subject entering close range. Keep the same first-person operator and coherent geography across shots; do not cut to an external camera, aerial coverage, or selfie view unless requested. Use authentic aged VHS video texture: low resolution, subtle interlacing, chroma noise, color bleeding, restrained tracking wobble and occasional tape dropout. Avoid 8mm/35mm film grain, pristine digital cinema, decorative glitch graphics, timestamps, REC icons, or unrequested text. Recording artifacts describe appearance, not a change to encoded frame rate, resolution, or duration. Keep visual texture and flashlight treatment in Style Direction, POV movement and whip-pan choreography in Camera Direction, and motivated setup/reveal timing in Scene Overview and the Shot List. Respect explicit shot count and runtime; for Still, describe one drawable POV instant with no temporal whip-pan sequence. Obey the selected audio policy: VHS texture does not authorize tape hiss, breathing, screams, jump-scare stings, music, or added dialogue.";
     case "photography":

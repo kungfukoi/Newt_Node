@@ -1,7 +1,7 @@
 export const klingDirectorPromptMaxBytes = 500;
 export const klingDirectorPromptTargetBytes = 440;
 
-const protectedLiteralPattern = /<<<voice_\d+>>>|@[A-Za-z0-9_-]+|["“][^"”\n]+["”]/g;
+const protectedLiteralPattern = /STYLETRANSFER OVERRIDE:[^\n]+|<<<voice_\d+>>>|@[A-Za-z0-9_-]+|["“][^"”\n]+["”]/g;
 const protectedTokenPattern = /__NN_LITERAL_\d+__/g;
 const textEncoder = new TextEncoder();
 

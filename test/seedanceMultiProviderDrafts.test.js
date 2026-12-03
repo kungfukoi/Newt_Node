@@ -13,6 +13,7 @@ import { createSeedanceJobAdapter, providerKeyFingerprint } from "../server/seed
 import { createRemoteVideoJobs } from "../server/remote-video-jobs.js";
 import { resolveSeedanceRuntimeProvider, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactKreaSeedancePrompt as compactSeedancePrompt, estimateKreaSeedanceCost } from "../src/kreaSeedance.js";
 import { mergeSeedanceDirectorReferences } from "../src/seedanceDirectorReferences.js";
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride } from "../src/filmDirectorStyleTransfer.js";
 import { normalizeVideoGenerationResult } from "../src/nodeRunners/videoModels.js";
 import { finishSeedanceDraft } from "../src/nodeRunners/seedanceDraft.js";
 import { seedanceSubmittedPrompt } from "../src/seedancePrompt.js";
@@ -39,6 +40,7 @@ function routeHarness(provider, { missingKey = false, rotateDuringUpload = false
     return "https://example.test/reference";
   };
   const deps = {
+    filmDirectorStyleTransferError, filmDirectorStyleTransferOverride,
     ...seedance, ...drafts, resolveSeedanceRuntimeProvider, providerKeyFingerprint, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactSeedancePrompt, estimateKreaSeedanceCost, mergeSeedanceDirectorReferences, supportsAtlasVideoModel,
     prepareSeedanceOutpaint, videoOutpaintService: { prepare: async body => ({ ...outpaintFixture, plan: { ...outpaintFixture.plan, settings: { ...outpaintFixture.plan.settings, ...body.videoOutpaint } } }) },
     console: { error: () => {} },
@@ -73,6 +75,17 @@ function routeHarness(provider, { missingKey = false, rotateDuringUpload = false
     return res;
   } };
 }
+
+test("StyleTransfer rejects missing boards and first-frame routes before paid acceptance", async () => {
+  const h = routeHarness("fal");
+  const missing = await h.run({ filmDirector: { approach: "style-transfer", references: [] } });
+  assert.equal(missing.statusCode, 400);
+  assert.match(missing.body.error, /Connect and lock/);
+  const framed = await h.run({ filmDirector: { approach: "style-transfer", references: [{ type: "style", tag: "@DirectorStyle1", url: "/outputs/board.png" }] }, startFrameUrls: ["/outputs/hero.png"] });
+  assert.equal(framed.statusCode, 400);
+  assert.match(framed.body.error, /Move Start\/End Frame/);
+  assert.equal(h.spec, undefined);
+});
 
 for (const provider of ["fal", "atlas", "krea"]) for (const mode of ["text", "image", "reference", "edit"]) {
   test(`${provider} ${mode} draft route uses captured credentials and 480p without a normal-price quote`, async () => {
