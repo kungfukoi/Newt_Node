@@ -1,4 +1,4 @@
-import { filmDirectorStyleTransferError } from "../filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferReferences, filmDirectorStyleTransferBoardSources } from "../filmDirectorStyleTransfer.js";
 import { nodeApi } from "../api/newtApi.js";
 import { directorDialoguePackage, directorDialogueBrief } from "../characterDialogue.js";
 import { filmDirectorReferenceVideoMode, filmDirectorUsesReference } from "../filmDirectorScenes.js";
@@ -20,7 +20,9 @@ export async function runSkillDirectorNode({
   const audioInputs = filmDirectorSupportsMusic(node.data.skillApproach) ? connectedMediaInputItems(incoming.musicIn, "audio", sourceLabel, {}).slice(-1) : [];
   const musicError = filmDirectorMusicVideoError({ approach: node.data.skillApproach, audioInputs, videoModel: node.data.skillVideoModel });
   if (musicError) throw new Error(musicError);
-  const styleInputs = connectedMediaInputItems(incoming.styleIn || [], "style", sourceLabel, node.data.skillReferenceNotes || {});
+  const styleInputs = normalizeFilmDirectorApproach(node.data.skillApproach) === "style-transfer"
+    ? filmDirectorStyleTransferReferences(node.data.skillApproach, filmDirectorStyleTransferBoardSources(incoming.styleIn || [])).map((item, index) => ({ ...item, label: `Moodboard style example ${index + 1}` }))
+    : connectedMediaInputItems(incoming.styleIn || [], "style", sourceLabel, node.data.skillReferenceNotes || {});
   const styleError = filmDirectorStyleTransferError(node.data.skillApproach, styleInputs);
   if (styleError) throw new Error(styleError);
   const characterInputs = connectedCharacterInputItems(incoming.characterIn, sourceLabel, node.data.skillReferenceNotes || {});
@@ -74,6 +76,12 @@ export async function runSkillDirectorNode({
     nodeTitle: node.data.title
   });
   if (!response.ok) throw new Error(data?.error || "Director failed.");
+  const requestedApproach = normalizeFilmDirectorApproach(node.data.skillApproach);
+  const returnedApproach = normalizeFilmDirectorApproach(data.approach, requestedApproach);
+  if (action !== "revise" && (returnedApproach !== requestedApproach
+    || (requestedApproach === "style-transfer" && !data.approach))) {
+    throw new Error("Director returned a different approach than requested. Restart NewtNode and retry this step. Your selected approach and existing drafts are preserved.");
+  }
   const outputFields = { style: "styleDirection", motion: "motionDirection", shotList: "shotList", build: "text", revise: "text" };
   const output = data?.[outputFields[action]] || data?.text;
   if (typeof output !== "string" || !output.trim()) {

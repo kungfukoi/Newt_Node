@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filmDirectorStyleTransferError, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride } from "../src/filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { normalizeFilmDirectorApproach, filmDirectorApproachDirective, filmDirectorSceneRules } from "../src/filmDirectorApproaches.js";
 import { composeFilmDirectorPrompt, applyFilmDirectorImageOverrides } from "../src/filmDirectorModelRouting.js";
 import { compactKreaSeedancePrompt } from "../src/kreaSeedance.js";
@@ -8,6 +8,41 @@ import { mergeSeedanceDirectorReferences } from "../src/seedanceDirectorReferenc
 import { protectKlingDirectorPrompt, restoreKlingDirectorPrompt } from "../src/klingDirectorPromptOptimization.js";
 
 const references = filmDirectorStyleTransferReferences("StyleTransfer", [{ url: "/outputs/board.png", label: "Illustrations" }]);
+
+test("StyleTransfer passes individual full images, deduplicates them and falls back for legacy boards", () => {
+  const boards = filmDirectorStyleTransferBoardSources([
+    { source: { type: "transfer", data: { locked: true, activated: true, resultUrl: "/board.png", transferImages: [{ localUrl: "/one.png" }, { fullResolutionUrl: "/two-full.png", localUrl: "/two-thumb.png" }, { localUrl: "/one.png" }] } } },
+    { source: { type: "transfer", data: { locked: false, activated: false, resultUrl: "/stale-board.png" } } },
+    { source: { data: { resultUrl: "/legacy-board.png" } } }
+  ]);
+  assert.deepEqual(filmDirectorStyleTransferReferences("style-transfer", boards).map(item => item.url), ["/one.png", "/two-full.png", "/legacy-board.png"]);
+});
+
+test("Seedance's native role map leads with rendering while retaining subjects, actions and local direction", () => {
+  const filmDirector = { approach: "style-transfer", styleDirection: "Hand-drawn ink and paper.", references: [
+    ...references, { type: "character", tag: "@Girl", url: "/girl.png" }, { type: "location", tag: "@Dojo", url: "/dojo.png" }
+  ] };
+  const prompt = "Scene rules: legacy wrapper.\n\nStyle Direction:\nHand-drawn ink and paper.\n\nCamera Direction:\nOne continuous profile view.\n\nShot List:\nCUT 1: @Image2 blocks then punches in @Image3.\n\nAdditional direction:\nKeep her boots.\n\n" + filmDirectorStyleTransferOverride(references).repeat(2);
+  const compiled = compileSeedanceStyleTransferPrompt({ prompt, filmDirector, imageReferences: [references[0], { url: "/girl.png" }, { url: "/dojo.png" }] });
+  assert.match(compiled, /^SEEDANCE STYLETRANSFER REFERENCE PLAN v2/);
+  assert.match(compiled, /@Image1: rendering technique ONLY/);
+  assert.match(compiled, /@Image2: character identity/);
+  assert.match(compiled, /@Image3: location geometry/);
+  assert.match(compiled, /including the face/);
+  assert.match(compiled, /not merely color or a filter/);
+  assert.match(compiled, /CUT 1: @Image2 blocks then punches in @Image3/);
+  assert.match(compiled, /One continuous profile view/);
+  assert.match(compiled, /Keep her boots/);
+  assert.equal((compiled.match(/STYLETRANSFER OVERRIDE:/g) || []).length, 1);
+  assert.equal((compiled.match(/Hand-drawn ink and paper\./g) || []).length, 1);
+  assert.equal(compileSeedanceStyleTransferPrompt({ prompt, filmDirector: { approach: "cinematic" } }), prompt);
+  assert.throws(() => compileSeedanceStyleTransferPrompt({ prompt, filmDirector, imageReferences: [] }), /no bound moodboard/);
+  const long = compiled + "\n" + "Additional action. ".repeat(2000);
+  const compact = compactKreaSeedancePrompt(long, 4000);
+  const header = compiled.split("\n\nScene execution:\n")[0];
+  assert.ok(compact.startsWith(header));
+  assert.ok(new TextEncoder().encode(compact).length <= 4000);
+});
 
 test("StyleTransfer normalizes saved aliases without changing existing defaults", () => {
   for (const alias of ["StyleTransfer", "style_transfer", "style-transfer"]) assert.equal(normalizeFilmDirectorApproach(alias), "style-transfer");

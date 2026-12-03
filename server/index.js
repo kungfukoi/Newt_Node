@@ -1,4 +1,4 @@
-import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride } from "../src/filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { projectGraphForStorage } from "../src/projectCanvases.js";
 import { writeVectorDelivery } from "./vector-delivery.js";
 import { createIdeogramVectorService } from "./ideogram-vector.js";
@@ -1376,6 +1376,8 @@ function buildHealthPayload() {
     routes: {
       windowLifecycle: true,
       featureUsage: true,
+      directorStyleTransfer: true,
+      directorStyleTransferReferencePlan: 2,
       utilityImage: true,
       utilityVideo: true,
       ltxVfx: true,
@@ -7257,6 +7259,7 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
           }, { bracketSyntax: false })
         : prompt;
     if (seedance25) {
+      submittedPrompt = compileSeedanceStyleTransferPrompt({ prompt: submittedPrompt, filmDirector, imageReferences: referenceImages });
       submittedPrompt = seedanceSubmittedPrompt(submittedPrompt, runtimeProvider, {
         hasStartFrame: Boolean(startFrameUrl),
         hasEndFrame: Boolean(startFrameUrl && endFrameUrl)
@@ -7318,6 +7321,7 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
           startFrameCount: startFrameUrl ? 1 : 0, endFrameCount: endFrameUrl ? 1 : 0,
           ...(seedance25 && req.body.seedanceExtend === true ? { seedanceExtend: true } : {}),
           referenceImageCount: referenceImageUrls.length, referenceImageNames,
+          ...(seedance25 && filmDirector?.approach === "style-transfer" ? { directorStyleTransfer: { version: 2, styleImageCount: directorReferences.filter(item => item.type === "style").length, referenceRoles: referenceImages.map((item, index) => ({ slot: index + 1, role: directorReferences.find(reference => reference.url === item.url)?.type || "content" })) } } : {}),
           referenceVideoCount: referenceVideoUrls.length, referenceVideoNames, referenceAudioCount: referenceAudioUrls.length,
           referenceVideoDurations: referenceVideoDurations.map(seconds => seconds > 0 ? seconds : null),
           referenceVideoDurationSeconds: referenceVideoUrls.length && referenceVideoDurations.some(seconds => !(seconds > 0))

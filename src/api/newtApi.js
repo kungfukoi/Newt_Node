@@ -10,6 +10,7 @@ import { waitForRemoteVideo } from "../remoteVideoJobClient.js";
 import { createRemoteVideoRequests } from "../remoteVideoRequests.js";
 import { lookSourceOptions } from "../lookCatalogs.js";
 import { filmStillFilterOptions } from "../filmStillFilterOptions.js";
+import { normalizeFilmDirectorApproach } from "../filmDirectorApproaches.js";
 
 const localApiPort = import.meta.env?.VITE_API_PORT || "3336";
 const localApiBaseUrl = `http://127.0.0.1:${localApiPort}`;
@@ -538,7 +539,13 @@ export const nodeApi = {
     return fetchJsonApi("/api/node/process-text", jsonBody(body), label);
   },
 
-  runSkillDirector(body, label = "Director") {
+  async runSkillDirector(body, label = "Director") {
+    if (normalizeFilmDirectorApproach(body.approach) === "style-transfer") {
+      const health = await getJson("/api/health", "Could not verify Director StyleTransfer support.");
+      if (health.routes?.directorStyleTransfer !== true || health.routes?.directorStyleTransferReferencePlan !== 2) {
+        throw new Error("Restart NewtNode to activate Director StyleTransfer. The running backend does not support it. No Director generation was submitted; your approach and drafts are preserved.");
+      }
+    }
     return fetchJsonApi("/api/node/run-skill-director", jsonBody(body), label);
   },
 

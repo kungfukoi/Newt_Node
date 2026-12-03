@@ -3,6 +3,40 @@ import test from "node:test";
 import { nodeApi } from "../src/api/newtApi.js";
 import { runSkillDirectorNode } from "../src/nodeRunners/skillDirector.js";
 
+test("StyleTransfer analysis receives the same original examples used for video conditioning", async () => {
+  const original = nodeApi.runSkillDirector;
+  let request;
+  nodeApi.runSkillDirector = async body => {
+    request = body;
+    return { response: { ok: true }, data: { action: "style", approach: "style-transfer", styleDirection: "Ink drawing" } };
+  };
+  try {
+    await runSkillDirectorNode({ node: { id: "director", data: { skillDirectorAction: "style", skillApproach: "style-transfer" } },
+      incoming: { characterIn: [], locationIn: [], imageIn: [], styleIn: [{ source: { type: "transfer", data: {
+        title: "Ink board", resultUrl: "/outputs/collage.png", locked: true, activated: true,
+        transferImages: [{ localUrl: "/inputs/one.png" }, { localUrl: "/inputs/two.png" }]
+      } } }] }, sourceLabel: () => "Ink board" });
+    assert.deepEqual(request.styleInputs.map(item => item.url), ["/inputs/one.png", "/inputs/two.png"]);
+    assert.equal(request.styleInputs.some(item => item.url === "/outputs/collage.png"), false);
+    assert.deepEqual(request.characterInputs, []);
+  } finally { nodeApi.runSkillDirector = original; }
+});
+
+test("Director rejects a backend resetting StyleTransfer instead of accepting cinematic drafts", async () => {
+  const original = nodeApi.runSkillDirector;
+  const node = { id: "director", data: { skillDirectorAction: "style", skillApproach: "style-transfer", styleDirection: "Existing ink style" } };
+  try {
+    for (const approach of ["cinematic", undefined, "style-transfer"]) {
+      nodeApi.runSkillDirector = async () => ({ response: { ok: true }, data: { action: "style", approach, styleDirection: "New ink style" } });
+      const run = () => runSkillDirectorNode({ node, incoming: { characterIn: [], locationIn: [], imageIn: [], styleIn: [{ source: { data: { title: "Board", resultUrl: "/outputs/board.png" } } }] }, sourceLabel: () => "Board" });
+      if (approach === "style-transfer") assert.equal((await run()).approach, "style-transfer");
+      else await assert.rejects(run, /different approach/);
+      assert.equal(node.data.skillApproach, "style-transfer");
+      assert.equal(node.data.styleDirection, "Existing ink style");
+    }
+  } finally { nodeApi.runSkillDirector = original; }
+});
+
 test("Director build sends every connected Reference Setup asset, including the seventh Prop", async () => {
   const previousRun = nodeApi.runSkillDirector;
   let request;

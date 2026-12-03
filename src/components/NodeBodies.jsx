@@ -1205,7 +1205,7 @@ export function SkillDirectorNodeBody({
                 </button>
               </NodeRow>
             </div>
-            {approachValue === "style-transfer" && <p className="node-note">Mood Board controls rendering style only, overriding all other styles. Subjects and action come from your inputs and prompt. Seedance 2.5 reference generation is recommended.</p>}
+            {approachValue === "style-transfer" && <p className="node-note">Mood Board controls rendering style only. Seedance 2.5 receives the board’s individual images as style examples; character and location references supply content only. Subjects and action come from your inputs and prompt.</p>}
             {musicError && <p role="alert" className="error">{musicError}</p>}
 
             <div className={`skill-director-video-options ${hasReferenceVideo ? "active" : "disabled"}`} aria-label="Reference video options">

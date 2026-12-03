@@ -1,4 +1,4 @@
-import { filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride } from "./filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources } from "./filmDirectorStyleTransfer.js";
 import { CanvasTabs } from "./components/CanvasTabs.jsx";
 import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
 import { vectorOutputSource } from "./outputExport.js";
@@ -21843,7 +21843,7 @@ function connectedDirectorPackageText(items = [], incomingByNode = {}) {
         ? source.data.resultText
         : applyFilmDirectorAudioPolicyToPrompt(source.data.resultText, source.data.skillDirectorAudioMode, source.data.skillApproach,
             filmDirectorUsesMusic(source.data.skillApproach, connectedAssetItems(incomingByNode[source.id]?.musicIn).slice(-1)));
-      const style = filmDirectorStyleTransferOverride(filmDirectorStyleTransferReferences(source.data.skillApproach, connectedAssetItems(incomingByNode[source.id]?.styleIn)));
+      const style = filmDirectorStyleTransferOverride(filmDirectorStyleTransferReferences(source.data.skillApproach, filmDirectorStyleTransferBoardSources(incomingByNode[source.id]?.styleIn)));
       return [prompt, style].filter(Boolean).join("\n\n");
     })
     .filter(Boolean)
@@ -21886,7 +21886,7 @@ function directorPackageForVideo(source = null, incomingByNode = {}) {
   const locationItems = directorIncoming.locationIn || [];
   const propItems = directorIncoming.imageIn || [];
   const references = [
-    ...filmDirectorStyleTransferReferences(source.data.skillApproach, connectedAssetItems(directorIncoming.styleIn)),
+    ...filmDirectorStyleTransferReferences(source.data.skillApproach, filmDirectorStyleTransferBoardSources(directorIncoming.styleIn)),
     ...characterItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "character", characterItems.length)).map(({ source: itemSource }) => ({
       type: "character",
       tag: characterTag(itemSource),
@@ -21977,7 +21977,7 @@ function uniqueConnectionItems(items = []) {
   });
 }
 
-function directorVisualPackages(directorItems = [], incomingByNode = {}) {
+function directorVisualPackages(directorItems = [], incomingByNode = {}, includeStyleBoards = true) {
   return directorItems.map(({ source }) => {
     const directorIncoming = incomingByNode?.[source.id] || {};
     const locationItems = directorIncoming.locationIn || [];
@@ -21985,7 +21985,7 @@ function directorVisualPackages(directorItems = [], incomingByNode = {}) {
     const characterItems = directorIncoming.characterIn || [];
     return {
       imageItems: [
-        ...(normalizeFilmDirectorApproach(source.data.skillApproach) === "style-transfer" ? directorIncoming.styleIn || [] : []),
+        ...(includeStyleBoards && normalizeFilmDirectorApproach(source.data.skillApproach) === "style-transfer" ? directorIncoming.styleIn || [] : []),
         ...locationItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "location", locationItems.length)),
         ...propItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "element", propItems.length))
       ],
@@ -22010,7 +22010,7 @@ function expandVideoDirectorPackageIncoming(incoming = {}, incomingByNode = {}, 
   const includeCharacters = options.includeCharacters !== false;
   const visualIncoming = mergeFilmDirectorVisualIncoming(
     incoming,
-    directorVisualPackages(directorItems, incomingByNode),
+    directorVisualPackages(directorItems, incomingByNode, false),
     { imagePort: "referenceImageIn", characterPort: "characterIn", includeCharacters }
   );
   let referenceVideoIn = [...(visualIncoming.referenceVideoIn || [])];

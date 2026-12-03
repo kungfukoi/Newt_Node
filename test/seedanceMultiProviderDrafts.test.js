@@ -13,7 +13,7 @@ import { createSeedanceJobAdapter, providerKeyFingerprint } from "../server/seed
 import { createRemoteVideoJobs } from "../server/remote-video-jobs.js";
 import { resolveSeedanceRuntimeProvider, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactKreaSeedancePrompt as compactSeedancePrompt, estimateKreaSeedanceCost } from "../src/kreaSeedance.js";
 import { mergeSeedanceDirectorReferences } from "../src/seedanceDirectorReferences.js";
-import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride } from "../src/filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { normalizeVideoGenerationResult } from "../src/nodeRunners/videoModels.js";
 import { finishSeedanceDraft } from "../src/nodeRunners/seedanceDraft.js";
 import { seedanceSubmittedPrompt } from "../src/seedancePrompt.js";
@@ -40,7 +40,7 @@ function routeHarness(provider, { missingKey = false, rotateDuringUpload = false
     return "https://example.test/reference";
   };
   const deps = {
-    filmDirectorStyleTransferError, filmDirectorStyleTransferOverride,
+    filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt,
     ...seedance, ...drafts, resolveSeedanceRuntimeProvider, providerKeyFingerprint, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactSeedancePrompt, estimateKreaSeedanceCost, mergeSeedanceDirectorReferences, supportsAtlasVideoModel,
     prepareSeedanceOutpaint, videoOutpaintService: { prepare: async body => ({ ...outpaintFixture, plan: { ...outpaintFixture.plan, settings: { ...outpaintFixture.plan.settings, ...body.videoOutpaint } } }) },
     console: { error: () => {} },
@@ -113,6 +113,26 @@ for (const provider of ["fal", "atlas", "krea"]) for (const mode of ["text", "im
 }
 
 for (const provider of ["fal", "atlas", "krea"]) {
+  test(`${provider} StyleTransfer submits a native rendering/content role map and records conditioning`, async () => {
+    const h = routeHarness(provider);
+    const res = await h.run({ prompt: "Scene Overview:\nA girl practices in a dojo.\n\nShot List:\nCUT 1: Block then punch.", filmDirector: {
+      approach: "style-transfer", styleDirection: "Drawn ink on white paper.", references: [
+        { type: "style", tag: "@DirectorStyle1", url: "/outputs/ink-1.png" },
+        { type: "style", tag: "@DirectorStyle2", url: "/outputs/ink-2.png" },
+        { type: "character", tag: "@Girl", url: "/outputs/girl.png" }
+      ]
+    } });
+    assert.equal(res.statusCode, 202, JSON.stringify(res.body));
+    assert.match(h.spec.input.prompt, /^SEEDANCE STYLETRANSFER REFERENCE PLAN v2/);
+    assert.match(h.spec.input.prompt, /@Image1: rendering technique ONLY/);
+    assert.match(h.spec.input.prompt, /@Image2: rendering technique ONLY/);
+    assert.match(h.spec.input.prompt, /@Image3: character identity/);
+    assert.match(h.spec.input.prompt, /Block then punch/);
+    assert.deepEqual(h.spec.settings.directorStyleTransfer.referenceRoles, [{ slot: 1, role: "style" }, { slot: 2, role: "style" }, { slot: 3, role: "character" }]);
+    assert.equal(h.spec.settings.directorStyleTransfer.version, 2);
+    assert.equal(h.spec.settings.directorStyleTransfer.styleImageCount, 2);
+  });
+
   test(`${provider} Seedance resolves Start and End Frame aliases before accepting generation`, async () => {
     const h = routeHarness(provider);
     const prompt = "Begin at the @START and finish at the @end.";

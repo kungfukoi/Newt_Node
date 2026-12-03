@@ -1,4 +1,4 @@
-import { filmDirectorStyleTransferMarker } from "./filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferMarker, seedanceStyleTransferHeader, seedanceStyleTransferExecution } from "./filmDirectorStyleTransfer.js";
 import { applyPricingQuote } from "./pricingCatalog.js";
 import {
   extractKreaJobResultUrl,
@@ -88,6 +88,13 @@ export function compactKreaSeedancePrompt(prompt, maxLength = kreaSeedancePrompt
   const budget = Math.max(400, Number(maxLength) || kreaSeedancePromptBudget);
   if (utf8Length(normalized) <= budget) return normalized;
 
+  if (normalized.startsWith(seedanceStyleTransferHeader) && normalized.includes(seedanceStyleTransferExecution)) {
+    const boundary = normalized.indexOf(seedanceStyleTransferExecution);
+    const header = normalized.slice(0, boundary);
+    const remaining = budget - utf8Length(header) - utf8Length(seedanceStyleTransferExecution);
+    if (remaining < 400) throw new Error("StyleTransfer reference roles exceed the provider prompt budget. Reduce moodboard examples or connected references.");
+    return header + seedanceStyleTransferExecution + compactKreaSeedancePrompt(normalized.slice(boundary + seedanceStyleTransferExecution.length), remaining);
+  }
   const styleBlock = normalized.match(/STYLETRANSFER OVERRIDE:[^\n]+/)?.[0];
   if (styleBlock) {
     const body = normalized.split(styleBlock).join("").trim();

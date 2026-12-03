@@ -41,6 +41,7 @@ test("Seedance finalization after restart passes and returns the saved dialogue 
   const values = ["fal", { displayName: "Seedance 2.5" }, "endpoint", () => "fingerprint", () => ({}), { body: { directorDialogueAudio: dialogue } }, () => [], "prompt", "submitted", "reference-to-video", true, {}, { getStore: () => ({}) }, { snapshot: () => ({}) }, "16:9", 5, 0, "720p", "5s", "16:9", true, null, "", "", [], [], [], [], [dialogue.url]];
   const referencePreparation = [{ role: "images", originalWidth: 2752, originalHeight: 308, width: 2752, height: 1101, padded: true }];
   names.push("atlasReferencePreparation", "draftKey", "editing", "sourceDurationSeconds", "draftMode", "referenceVideoDurations"); values.push(referencePreparation, "", false, undefined, false, []);
+  names.push("filmDirector", "directorReferences", "referenceImages"); values.push(null, [], []);
   const spec = new Function(...names, `${specFunction}; return seedanceJobSpec({});`)(...values);
   assert.deepEqual(spec.body.directorDialogueAudio, dialogue);
   assert.deepEqual(spec.settings.atlasReferencePreparation, referencePreparation);

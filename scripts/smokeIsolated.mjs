@@ -286,6 +286,8 @@ try {
   assert.equal((await (await request("/api/health")).json()).routes.storyboardRevisions, true);
   assert.equal((await (await request("/api/health")).json()).routes.storyboardPlanningV2, true);
   assert.equal((await (await request("/api/health")).json()).routes.directorCharacterDialogue, true);
+  assert.equal((await (await request("/api/health")).json()).routes.directorStyleTransfer, true);
+  assert.equal((await (await request("/api/health")).json()).routes.directorStyleTransferReferencePlan, 2);
   assert.equal((await (await request("/api/health")).json()).routes.prepareCharacterDialogue, true);
   const emptySpeech = await fetch(api + "/api/node/prepare-character-dialogue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "Seedance 2.5" }) });
   assert.equal(emptySpeech.status, 400);
