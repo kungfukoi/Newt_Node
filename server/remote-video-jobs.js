@@ -31,11 +31,11 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
   const stoppedGroups = new Set();
   const iso = () => new Date(now()).toISOString();
 
-  function commit(runId, patch, { heartbeat = false } = {}) {
+  function commit(runId, patch, { heartbeat = false, resumeDismissed = false } = {}) {
     const operation = writes.then(async () => {
       const previous = jobs.get(runId);
       // A worker may finish after the user has dismissed tracking.
-      if (previous?.state === "dismissed" && patch.state !== "dismissed") {
+      if (previous?.state === "dismissed" && patch.state !== "dismissed" && !resumeDismissed) {
         // Retain an acceptance ID or generated reference that arrives after Stop.
         const retained = Object.fromEntries(["requestId", "providerAcceptedAt", "remote"].filter(key => patch[key] != null).map(key => [key, patch[key]]));
         if (!Object.keys(retained).length) return previous;
@@ -226,9 +226,15 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
       if (!job) return reject("Job not found.", 404);
       if (input.scope !== remoteVideoScope(job.spec.body)) return reject("The job belongs to a different workflow.", 403);
       if (!input.acknowledged) return reject("Confirm that this action matches the original provider job.", 400);
-      if (!remoteVideoNeedsAttention(job) || workers.has(runId) || recoveryActions.has(runId)) return reject("Only an idle, uncertain submission can be recovered here.");
+      const resuming = input.action === "resume" && job.state === "dismissed" && Boolean(job.requestId);
+      if ((!remoteVideoNeedsAttention(job) && !resuming) || workers.has(runId) || recoveryActions.has(runId)) return reject("Only an idle, uncertain submission can be recovered here.");
       const operation = Promise.resolve().then(async () => {
-        if (input.action === "save-to-workflow" && job.state === "save_blocked" && job.remote) {
+        if (resuming) {
+          // Verify the original credential and provider ID without another paid POST.
+          const client = await adapter(job.spec);
+          const status = await client.poll(job);
+          await commit(runId, { state: status.remote || job.remote ? "downloading" : "queued", remote: status.remote || job.remote || null, finishedAt: null, health: "healthy", lastError: null, message: "Resuming original provider job; no generation resubmitted." }, { resumeDismissed: true });
+        } else if (input.action === "save-to-workflow" && job.state === "save_blocked" && job.remote) {
           if (!job.spec.body.workflowPackagePath) throw Object.assign(new Error("This run has no attached workflow package."), { statusCode: 400 });
           // Keep immutable paid input intact; only local persistence is redirected.
           await commit(runId, { storageBody: { ...job.spec.body, outputTargetPath: "", outputTargetFileName: "", outputTargetNodeId: "", outputDirectory: "", outputFileName: "" }, target: null, savedOutput: null, state: "downloading", health: "healthy", lastError: null, message: "Saving the existing generated video to workflow outputs. No generation resubmitted." });

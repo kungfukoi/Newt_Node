@@ -7443,6 +7443,12 @@ video.newtnode-video-fallback {
   background: #000;
 }
 
+/* The native controls gradient covers the full width. Avoid tiling it inside
+   the scaled canvas, where the tile edge can show as a horizontal seam. */
+.preview-stage > video::-webkit-media-controls-panel {
+  background-repeat: no-repeat;
+}
+
 .preview-stage .model-3d-viewer {
   width: 100%;
   height: max(220px, calc(240px * var(--preview-scale, 1)));
@@ -9594,8 +9600,14 @@ video.newtnode-video-fallback {
   font-weight: 780;
 }
 
-.node-row option {
-  color: #141414;
+.node-card select {
+  color-scheme: light;
+}
+
+.node-card select option,
+.node-card select optgroup {
+  color: ButtonText;
+  background-color: ButtonFace;
 }
 
 .node-row > button {
@@ -10666,9 +10678,7 @@ video.newtnode-video-fallback {
 
 .look-grade-controls { display:grid; gap:9px; border:0; padding:0; margin:0; min-width:0; }
 
-/* Keep native dropdown popups legible across OS/theme combinations. */
-.node-workspace select { color-scheme: dark; }
-.node-workspace select option, .node-workspace select optgroup,
+/* Keep Director dropdown popups legible across OS/theme combinations. */
 .skill-director-node-body select option, .skill-director-node-body select optgroup {
   color: #f6f1e8;
   background-color: #202020;

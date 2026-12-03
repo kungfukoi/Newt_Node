@@ -11,4 +11,6 @@ Adapted from `jamesmfisher1979-source/NewtNode` commit `ba55fdbf4de3aa4b5b239a12
 
 Rebuild the client and restart the backend after active work finishes to activate the new routes. A reload alone does not install server changes. No dependency versions change.
 
+The tab stores one copy of its graph and a small recovery record. The shared browser backup and server save are attempted independently of the tab's storage quota. If the graph outgrows browser storage, the tab can recover it from its previous server slot after reload. The reload control keeps the workspace open if the server save fails.
+
 The separate Python launcher's Git/update/refresh controls described in section L of James's notes are outside this NewtNode port and were not copied. NewtNode's existing Windows/macOS launch and Settings update flows remain the owners of those operations.

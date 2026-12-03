@@ -8,6 +8,41 @@ async function setup(page, planIsCurrent = false, count = 1) {
 }
 const savedFrames = page => page.evaluate(()=>JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1")).nodes[0].data.storyboardFrames);
 
+test("Storyboard images reach text analysis through the selected output after reload", async ({ page }) => {
+  const boardUrl = "/outputs/e2e/contact-sheet.png";
+  const panelUrl = "/outputs/e2e/panel-two-export.png";
+  const nodes = [
+    { id: "board", type: "storyboard", x: 20, y: 20, data: {
+      title: "Office", sceneName: "Office", storyboardTab: "view", storyboardBoardUrl: boardUrl,
+      resultUrl: frames[0].resultUrl,
+      storyboardFrames: frames.map((frame, index) => index === 1 ? { ...frame, exportUrl: panelUrl } : frame)
+    } },
+    { id: "smart", type: "text", x: 970, y: 20, data: { text: "Describe each panel in order." } },
+    { id: "agent", type: "textAgent", x: 970, y: 560, data: { agentDraft: "Describe this shot." } }
+  ];
+  const edges = [{ id: "panel-agent", from: { nodeId: "board", port: "frameOut:frame-1" }, to: { nodeId: "agent", port: "imageIn" } }];
+  const { errors } = await openFixture(page, { fixture: { nodes, edges, groups: [], viewport: { x: 20, y: 20, scale: 0.6 } } });
+  const from = page.locator('[data-port-key="board:storyboardOut"]');
+  const to = page.locator('[data-port-key="smart:imageIn"]');
+  await from.dragTo(to);
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1")).edges.some(edge =>
+      edge.from.port === "storyboardOut" && edge.to.nodeId === "smart" && edge.to.port === "imageIn")
+  )).toBe(true);
+  await page.reload();
+  const requests = [];
+  await page.route("**/api/node/process-text", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { text: "The newcomer enters the office.", model: "fixture" } });
+  });
+  await page.getByRole("button", { name: "Run Text Model", exact: true }).click();
+  await expect(page.locator('[data-node-card-id="smart"]').getByPlaceholder("Output will appear here")).toHaveValue("The newcomer enters the office.");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await expect(page.getByLabel("Text Agent response", { exact: true })).toHaveValue("The newcomer enters the office.");
+  expect(requests.map(request => request.imageInputs.map(item => item.url))).toEqual([[boardUrl], [panelUrl]]);
+  expect(errors).toEqual([]);
+});
+
 test("idle-panel edits and selection survive another panel's render", async ({page}) => {
   const {card, errors} = await setup(page, true);
   let release;

@@ -25,7 +25,7 @@ export async function finishSeedanceDraft({ node, workflowContext, getCurrent, u
     const receiptId = draft.seedanceDraft.receiptId;
     const result = await complete({ receiptId, resolution, ...context, nodeId: node.id, nodeTitle: node.data.title,
       draftCompletionDestination: true, previewFileName: draft.seedanceDraftExportFileName || draft.fileName || draft.url,
-      generationGroupId: groupId, generationBatchIndex: index + 1, generationBatchTotal: drafts.length });
+      retryFailedFinish: true, generationGroupId: groupId, generationBatchIndex: index + 1, generationBatchTotal: drafts.length });
     return normalizeVideoGenerationResult({ ...result, seedanceDraftSource: receiptId }, index);
   }));
   const current = getCurrent();

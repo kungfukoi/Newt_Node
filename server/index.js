@@ -29,6 +29,7 @@ import { createKeyerService } from "./keyer.js";
 import { createKeyerInstaller } from "./keyer-install.js";
 import { registerKeyerRoutes } from "./routes/keyer.js";
 import { registerUiStateRoutes } from "./ui-state.js";
+import { installJsonParsers } from "./workspace-json.js";
 import { findMatchingWorkflowInput } from "./workflow-input-reuse.js";
 import { createOutpaintVisualReviewer } from "./outpaint-visual-qc.js";
 import { prepareSeedanceOutpaint, finishSeedanceOutpaint } from "./seedance-outpaint.js";
@@ -877,7 +878,7 @@ const localVideoUpload = multer({
 });
 
 app.use(cors());
-app.use(express.json({ limit: "16mb" }));
+installJsonParsers(app);
 registerUiStateRoutes(app, { dataDir });
 registerWindowLifecycle(app);
 let sessionClosing = false;
@@ -19471,7 +19472,7 @@ async function processTextWithOpenAi({ mode = "process", messages = [], text, te
     messages,
     text,
     textInputs,
-    imageDescriptions: imageInputs.map((item, index) => `Image ${index + 1} (${item.label}): ${item.url}`),
+    imageDescriptions: imageInputs.map((item, index) => `Attached image ${index + 1}: ${item.label}`),
     videoDescriptions: videoInputs.map((item, index) => `Video ${index + 1} (${item.label}): ${item.url}`)
   });
   const response = await fetch("https://api.openai.com/v1/responses", {
@@ -19483,7 +19484,9 @@ async function processTextWithOpenAi({ mode = "process", messages = [], text, te
     body: JSON.stringify({
       model,
       instructions: mode === "agent" ? textAgentInstructions() : textProcessingInstructions(),
-      input: prompt
+      input: imageInputs.length
+        ? [{ role: "user", content: await buildMediaAnalysisContent({ inputs: imageInputs, prompt, readLocalAsset }) }]
+        : prompt
     })
   });
   const data = await response.json();

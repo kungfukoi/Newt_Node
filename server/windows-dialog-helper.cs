@@ -129,17 +129,11 @@ internal static class Program
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            IntPtr owner = GetForegroundWindow();
-
             string selectedPath;
             if (String.Equals(mode, "explore", StringComparison.OrdinalIgnoreCase))
-                selectedPath = OpenFolder(defaultPath, owner);
-            else if (String.Equals(mode, "folder", StringComparison.OrdinalIgnoreCase))
-                selectedPath = SelectFolder(title, defaultPath, owner);
-            else if (String.Equals(mode, "save", StringComparison.OrdinalIgnoreCase))
-                selectedPath = SelectSaveFile(title, defaultPath, defaultName, extension, filter, owner);
+                selectedPath = OpenFolder(defaultPath, GetForegroundWindow());
             else
-                selectedPath = SelectOpenFile(title, defaultPath, filter, owner);
+                selectedPath = ShowPicker(mode, title, defaultPath, defaultName, extension, filter);
 
             if (String.IsNullOrWhiteSpace(selectedPath)) return 2;
             File.WriteAllText(resultPath, selectedPath, new UTF8Encoding(false));
@@ -149,6 +143,33 @@ internal static class Program
         {
             try { File.WriteAllText(errorPath, error.ToString(), new UTF8Encoding(false)); } catch { }
             return 1;
+        }
+    }
+
+    private static string ShowPicker(string mode, string title, string defaultPath, string defaultName, string extension, string filter)
+    {
+        // The server can terminate this process while the dialog is open.
+        // A Win32 modal dialog disables its owner until it unwinds. Never use
+        // the foreground browser (or any foreign process) as the modal owner.
+        using (Form owner = new Form())
+        {
+            owner.Text = title;
+            owner.StartPosition = FormStartPosition.Manual;
+            owner.FormBorderStyle = FormBorderStyle.None;
+            owner.ShowInTaskbar = true;
+            owner.TopMost = true;
+            owner.Opacity = 0.01;
+            owner.Size = new System.Drawing.Size(1, 1);
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            owner.Location = new System.Drawing.Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+            owner.Show();
+            owner.Activate();
+
+            if (String.Equals(mode, "folder", StringComparison.OrdinalIgnoreCase))
+                return SelectFolder(title, defaultPath, owner.Handle);
+            if (String.Equals(mode, "save", StringComparison.OrdinalIgnoreCase))
+                return SelectSaveFile(title, defaultPath, defaultName, extension, filter, owner.Handle);
+            return SelectOpenFile(title, defaultPath, filter, owner.Handle);
         }
     }
 

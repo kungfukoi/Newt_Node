@@ -1,5 +1,11 @@
 # NewtNode Architecture
 
+`src/previewSelection.js` owns durable Preview star identities/toggling and producer-ID remapping. `NodeEditor.jsx` writes `previewStarredItems` through normal node updates and undo snapshots; `workflowState.js` remaps imported producer IDs. Star records keep asset URLs as ordinary fields for package rewriting and survive workflow persistence independently of React component lifetime.
+
+Seedance draft finishing keeps the stable initial completion ID and appends `-retry-N` for a new explicit finish after confirmed failure. `server/seedance-drafts.js` walks retained attempts and uses the action's generation group to deduplicate replays. It preserves the original draft/provider/key/resolution and returns active, uncertain, dismissed or completed attempts without resubmission. `src/nodeRunners/seedanceDraft.js` opts explicit Finish actions into this retry behavior.
+
+`src/textAgentGenerationContext.js` reads bounded downstream result context from the captured graph for standalone Text Agent requests. `nodeRunners/textModels.js` submits that context through existing structured text/image/video inputs, preserving provider routing, media analysis, History and cost accounting. NodeEditor excludes this context for isolated batch entries. Image and Video Model result items retain their submitted `prompt` for later feedback; legacy items need no migration.
+
 `stylefinder-catalog.js` derives category choices from the source index and created-look metadata. It also exposes Characters when the active tags include it. Both filtering and search use tags after local curation overrides are applied.
 
 `stylefinder-compact.js` opens a relocatable snapshot selected by Shared Lookbook storage or the private `server/data/stylefinder-compact-source.json` setting. The offline packer freezes resolved list and detail data and saves raster bytes in a hash-addressed image folder. Shared compact images use catalog URLs versioned by blob so clients fetch and materialize the right image after a folder change. The private reader preserves its existing image URLs, including managed curated URLs.
@@ -410,6 +416,8 @@ The same rule applies to other legacy identifiers. Visible copy can improve with
 
 Windows launch is owned by `Launch_NewtNode.ps1` with `.bat` wrappers. macOS launch is owned by `NewtNode.command`, `Versus_NewtNode.command`, the app bundle, and launcher AppleScript. Both platforms ensure dependencies, build stale client assets, start the local server/client, and preserve restart/update handoff behavior.
 
+Windows open/save/folder pickers use a helper-owned modal window. A timed-out helper can be terminated without disabling the NewtNode browser window. Explorer reveal is not modal; macOS picker behavior is unchanged.
+
 Both production launchers run `scripts/localServerSupervisor.mjs` for the API and with `--client` for Vite preview. Each service/port has a checkout-local PID lock, rotating `.newtnode_logs/` logs, bounded crash backoff, and explicit restart-marker handling. Production does not watch source edits. `npm run dev` and `npm run server` intentionally retain developer watch mode. Diagnostics reports whether the current API is supervised and its restart count; an already-running legacy session must be relaunched to adopt the supervisor.
 
 Settings update is constrained to the configured repository and branch. Git checkouts attempt a fast-forward update first, then use a staged replacement when necessary. GitHub ZIP installs default to the official repository and `main`, enter the staged replacement path directly, and become a shallow Git checkout when Git is available. Without Git, the updater downloads a size-bounded public GitHub source archive and remains archive-updatable. Both replacement sources preserve local credentials, runtime data, workflows, uploads, inputs, and outputs.
@@ -653,6 +661,8 @@ Commercial, Starred and named catalogs expose a minimal drag grip immediately be
 Lookbook uses Newt yellow (#ddc631) and translucent yellow for focus, hover, selection, action borders, links and scrollbars; error styling retains its semantic color. Source and category controls use `LookbookSelect.jsx` instead of native popup menus so their option highlights match the app on Windows and macOS. Controls support keyboard navigation, typeahead, Escape, blur/outside-click dismissal and accessible combobox/listbox semantics.
 
 The details popup exposes direct save, Mood Board and Use in Style actions. The Select style button, empty selection helper copy, Selected view and unused bulk-selection actions are hidden for now.
+
+An explicit Draft Finish action on a stopped, accepted completion resumes tracking its original provider job ID after verifying its original credential. It does not submit another generation. Stopped completions without a recorded provider ID remain blocked for manual verification.
 
 `src/filmDirectorStyleTransfer.js` owns Director StyleTransfer validation, typed moodboard references and the style-only precedence directive. `style-transfer` is an additive approach; legacy aliases normalize without changing existing defaults. The Director runner and server reject missing boards. Analysis extracts medium/marks/shading rather than cinematic mood; downstream packages retain original managed board URLs. Seedance reserves board slots before scene references; Kling enforces capacity and preserves the compact style lock during optimization. Krea compaction reserves the style directive independently of scene/supplemental text.
 

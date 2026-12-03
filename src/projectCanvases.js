@@ -52,6 +52,39 @@ export function canvasGraph(graph, id) {
     groups: graph.groups.filter(group => group.canvasId === id) };
 }
 
+// Background jobs can replace project arrays without changing the open canvas.
+// Preserve that canvas's arrays so its connection indexes and media effects stay idle.
+export function createActiveCanvasSelector() {
+  let previous, previousId;
+  return (graph, id) => {
+    const next = canvasGraph(graph, id);
+    if (previous && previousId === id) {
+      for (const field of ["nodes", "edges", "groups"]) {
+        const items = next[field], before = previous[field];
+        if (items.length === before.length && items.every((item, i) => item === before[i])) next[field] = before;
+      }
+    }
+    previous = next;
+    previousId = id;
+    return next;
+  };
+}
+
+export function canvasActivity(nodes) {
+  const result = Object.create(null);
+  for (const node of nodes) {
+    const entry = result[node.canvasId] ||= { running: false, error: false };
+    entry.running ||= nodeIsWorking(node);
+    entry.error ||= node.data?.status === "error";
+  }
+  return result;
+}
+
+export function canvasCatalogItems(nodes, items) {
+  const ids = new Set(nodes.map(node => node.id));
+  return items.filter(item => ids.has(item.node?.id));
+}
+
 export function replaceCanvasGraph(graph, id, next) {
   const oldIds = new Set(graph.nodes.filter(node => node.canvasId === id).map(node => node.id));
   return { nodes: [...graph.nodes.filter(node => node.canvasId !== id), ...next.nodes.map(node => ({ ...node, canvasId: id }))],

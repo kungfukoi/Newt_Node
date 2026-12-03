@@ -1,5 +1,47 @@
 import {test,expect} from '@playwright/test';import {openFixture} from './helpers.mjs';
 
+test('a sleeping tab defers storyboard media and an in-flight build finishes on its own canvas', async ({ page }) => {
+  const viewport = { x: 0, y: 0, scale: .7 };
+  const frameUrl = '/outputs/e2e/sleeping-frame.png';
+  const pointers = [];
+  page.on('request', request => { if (request.url().includes('sleeping-frame.png')) pointers.push(request.url()); });
+  const fixture = {
+    canvases: [{ id: 'climb', name: 'The Climb', viewport }, { id: 'board', name: 'Storyboards', viewport: { ...viewport, scale: .5 } }],
+    activeCanvasId: 'climb', viewport, edges: [], groups: [],
+    nodes: [
+      { id: 'notes', canvasId: 'climb', type: 'plainText', x: 0, y: 0, data: { title: 'Notes', text: 'Working edit' } },
+      { id: 'sheet', canvasId: 'board', type: 'storyboard', x: 0, y: 0, data: { title: 'Sheet', storyboardFrames: [
+        { id: 'f1', number: 1, description: 'Office', resultUrl: frameUrl, exportUrl: frameUrl }
+      ] } }
+    ]
+  };
+  const { errors } = await openFixture(page, { fixture });
+  const draft = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('seedance-node-editor-draft-v1')));
+  // The automatic assembly timer is 750 ms. An inactive storyboard must stay idle.
+  await page.waitForTimeout(1000);
+  expect(pointers).toHaveLength(0);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let uploading = false;
+  await page.route('**/api/node/upload-asset', async route => {
+    uploading = true;
+    await gate;
+    return route.fulfill({ json: { asset: { localUrl: '/outputs/e2e/tab-board.png', fileName: 'tab-board.png', mimeType: 'image/png' } } });
+  });
+  await page.getByRole('tab', { name: 'Storyboards', exact: true }).click();
+  await expect(page.locator('[data-node-card-id="sheet"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reset zoom' })).toHaveText('50%');
+  await expect.poll(() => uploading).toBe(true);
+  await page.getByRole('tab', { name: 'The Climb', exact: true }).click();
+  release();
+  await expect(page.locator('[data-node-card-id="sheet"]')).toHaveCount(0);
+  await expect.poll(async () => (await draft()).nodes.find(n => n.id === 'sheet').data.storyboardBoardUrl).toBe('/outputs/e2e/tab-board.png');
+  await expect(page.locator('[data-node-card-id="notes"]')).toBeVisible();
+  await page.getByRole('tab', { name: 'Storyboards', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reset zoom' })).toHaveText('50%');
+  expect(errors).toEqual([]);
+});
+
 test('toolbar New canvas resets the project tabs after the unsaved-work prompt', async ({ page }) => {
   await openFixture(page, { count: 1, uiState: { nodePaletteCollapsed: false } });
   const controls = page.getByRole('toolbar', { name: 'Project controls' });

@@ -3,6 +3,7 @@ import { workflowContextPayload } from "../workflowContext.js";
 import { runTrackedGeneration } from "../generationProgressStore.js";
 import { textAgentMessagesForPrompt, textAgentRequestMessages } from "../textAgent.js";
 import { remoteVideoScope } from "../remoteVideoJobs.js";
+import { textAgentGenerationContext } from "../textAgentGenerationContext.js";
 
 export async function runTextNodeProcessing({
   node,
@@ -10,13 +11,17 @@ export async function runTextNodeProcessing({
   workflowContext,
   sourceLabel,
   promptPiecesForSource,
+  storyboardOutputItem,
   text,
   nodeReferences = {},
   generationGroupId = "",
   mode = "process",
-  messages = []
+  messages = [],
+  graphNodes = [],
+  graphEdges = []
 }) {
   const agentMode = mode === "agent";
+  const generationContext = agentMode ? textAgentGenerationContext(node.id, graphNodes, graphEdges) : {};
   const { response, data } = await runTrackedGeneration({
     scope: remoteVideoScope(workflowContext),
     nodeId: node.id,
@@ -31,17 +36,20 @@ export async function runTextNodeProcessing({
     messages: agentMode ? textAgentRequestMessages(textAgentMessagesForPrompt(node.data, messages)) : [],
     text: text ?? node.data.text,
     textInputs: [
+      ...(generationContext.textInputs || []),
       ...normalizedReferenceInputs(nodeReferences.textInputs),
       ...connectedTextInputItems(incoming.textIn, sourceLabel),
       ...connectedStyleInputItems(incoming.styleIn, sourceLabel, promptPiecesForSource)
     ],
     imageInputs: [
-      ...connectedMediaInputItems(incoming.imageIn, "image", sourceLabel),
-      ...normalizedReferenceInputs(nodeReferences.imageInputs)
+      ...connectedMediaInputItems(incoming.imageIn, "image", sourceLabel, storyboardOutputItem),
+      ...normalizedReferenceInputs(nodeReferences.imageInputs),
+      ...(generationContext.imageInputs || [])
     ],
     videoInputs: [
       ...connectedMediaInputItems(incoming.videoIn, "video", sourceLabel),
-      ...normalizedReferenceInputs(nodeReferences.videoInputs)
+      ...normalizedReferenceInputs(nodeReferences.videoInputs),
+      ...(generationContext.videoInputs || [])
     ],
     ...workflowContextPayload(workflowContext),
     nodeId: node.id,
@@ -78,9 +86,14 @@ function connectedStyleInputItems(items = [], sourceLabel, promptPiecesForSource
     .filter((item) => item.text);
 }
 
-function connectedMediaInputItems(items = [], mediaType, sourceLabel) {
+function connectedMediaInputItems(items = [], mediaType, sourceLabel, storyboardOutputItem) {
   return items
-    .map(({ source }) => {
+    .map(({ source, edge }) => {
+      if (mediaType === "image" && source.type === "storyboard") {
+        const item = storyboardOutputItem(source, edge);
+        if (!item?.url) throw new Error("The connected Storyboard image is not ready. Generate the panel or wait for the board to finish assembling, then retry.");
+        return { url: item.url, label: `Storyboard: ${item.label}`, type: "image" };
+      }
       if (!source.data.resultUrl) return null;
       return {
         url: source.data.resultUrl,
