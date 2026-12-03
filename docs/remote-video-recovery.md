@@ -1,5 +1,7 @@
 # Seedance Generation Recovery
 
+Krea Seedance 2.0 and 2.5 omit the retired `generate_audio` request field (rejected by Krea after 2026-10-30). Generate Audio off remains enforced by local audio stripping during finalization; saved audio settings and Fal/Atlas requests retain their existing behavior. Normal Krea requests disable prompt enhancement and preserve authored prompts. Krea validation messages include available parameter, issue and field-error details, with existing credential/URL redaction and bounded durable messages; failed or uncertain jobs are never automatically resubmitted.
+
 Seedance 2.5 **extend to 4s** prepares short Reference Video clips locally through `server/seedance-extend.js` before provider upload. The generation route submits the managed dependency in the original reference slot and measures the prepared input for duration validation and pricing. Durable job acceptance retains the existing request identity.
 
 ## User Behavior

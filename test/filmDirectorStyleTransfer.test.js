@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filmDirectorStyleTransferError, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
+import { filmDirectorStyleTransferDraftPatch, filmDirectorStyleTransferError, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { normalizeFilmDirectorApproach, filmDirectorApproachDirective, filmDirectorSceneRules } from "../src/filmDirectorApproaches.js";
 import { composeFilmDirectorPrompt, applyFilmDirectorImageOverrides } from "../src/filmDirectorModelRouting.js";
 import { compactKreaSeedancePrompt } from "../src/kreaSeedance.js";
@@ -87,4 +87,58 @@ test("Provider prompt compaction preserves the entire style-only policy", () => 
   const protectedPrompt = protectKlingDirectorPrompt(`${lock}\nFox carries a cup.`);
   assert.equal(protectedPrompt.literals[0].literal, lock);
   assert.equal(restoreKlingDirectorPrompt(protectedPrompt.prompt, protectedPrompt.literals), `${lock}\nFox carries a cup.`);
+});
+
+test("cached missing-image planning is discarded when actual moodboard references are bound", () => {
+  const compiled = compileSeedanceStyleTransferPrompt({
+    prompt: "Style Direction:\nStyleTransfer is blocked because the required visual style images were not transferred.\n\nCamera Direction:\nHold.",
+    filmDirector: {approach: "style-transfer", references}, imageReferences: references
+  });
+  assert.doesNotMatch(compiled,/StyleTransfer is blocked/);
+  assert.match(compiled,/Derive the target medium/);
+  assert.match(compiled,/Hold/);
+});
+
+test("StyleTransfer uses the rewritten Style Direction once, without resurrecting old tags", () => {
+  const compiled = compileSeedanceStyleTransferPrompt({
+    prompt: "Style Direction:\nDraw @Image2 in crisp red and blue ink.\n\nCamera Direction:\nHold.",
+    filmDirector: {approach:"style-transfer",styleDirection:"Draw @Girl in crisp red and blue ink.",references},
+    imageReferences:references
+  });
+  assert.match(compiled,/Draw @Image2 in crisp red and blue ink/);
+  assert.doesNotMatch(compiled,/@Girl/);
+  assert.equal((compiled.match(/crisp red and blue ink/g)||[]).length,1);
+});
+
+test("spaced Style transfer failure paragraphs and continuity reports are not visual direction",()=>{
+  const compiled=compileSeedanceStyleTransferPrompt({prompt:"Style Direction:\nStyle transfer is blocked because ordered visual images were not transferred. Preserve the character.\n\nScene Continuity:\nKeep geography. Style transfer blocked: images unavailable.",filmDirector:{approach:"style-transfer",references},imageReferences:references});
+  assert.doesNotMatch(compiled,/style\s*transfer(?: is)? blocked/i);
+  assert.match(compiled,/Derive the target medium/);
+  assert.match(compiled,/Keep geography/);
+});
+
+test("existing blocked Director drafts recover from bound images without a paid rebuild",()=>{
+  const data={skillApproach:"style-transfer",styleDirection:"Style transfer is blocked because images were not transferred.",resultText:"Scene Overview:\nPunch.\n\nStyle Direction:\nStyle transfer is blocked.\n\nCamera Direction:\nHold.",shotListNotes:"Keep geography. StyleTransfer blocked: unavailable."};
+  assert.equal(filmDirectorStyleTransferDraftPatch(data,false),null);
+  const patch=filmDirectorStyleTransferDraftPatch(data,true);
+  assert.match(patch.styleDirection,/actual images/);
+  assert.match(patch.resultText,/Punch/);
+  assert.match(patch.resultText,/Hold/);
+  assert.doesNotMatch(JSON.stringify(patch),/blocked/);
+  assert.equal(filmDirectorStyleTransferDraftPatch({...data,...patch},true),null);
+});
+
+test("an approved frame owns rendering and obsolete camera reports are removed", () => {
+  const frame = { type: "style", tag: "@DirectorStyleFrame", url: "/outputs/style-frame.png" };
+  const withFrame = [frame, ...references];
+  const prompt = "Style Direction:\nRender a faded sepia grade. Use tapered ink contours.\n\nCamera Direction:\nHold on the dojo. StyleTransfer remains blocked pending accessible visual style images: the primary exemplar must be inspected. Track the hand.";
+  const compiled = compileSeedanceStyleTransferPrompt({ prompt, filmDirector: { approach: "style-transfer", styleDirection: "Render a faded sepia grade.", references: withFrame }, imageReferences: withFrame });
+  assert.match(compiled, /Approved opening shot: @Image1/);
+  assert.match(compiled, /@Image1: approved image of this scene/);
+  assert.match(compiled, /@Image2: rendering technique ONLY\. Primary rendering exemplar/);
+  assert.doesNotMatch(compiled, /remains blocked|exemplar must be inspected|faded sepia/);
+  assert.match(compiled, /Supplemental Style Direction[^\n]*\nUse tapered ink contours/);
+  assert.match(compiled, /Hold on the dojo\..*Track the hand/);
+  assert.throws(() => compileSeedanceStyleTransferPrompt({ prompt, filmDirector: { approach: "style-transfer", references: withFrame }, imageReferences: references }), /approved Director Style Frame is missing/);
+  assert.doesNotMatch(filmDirectorStyleTransferDraftPatch({ skillApproach: "style-transfer", styleDirection: "Ink.", motionDirection: prompt }, true).motionDirection, /blocked/);
 });

@@ -179,7 +179,7 @@ test("Lookbook keeps details open, enlarges whole examples, clears search and re
   await collectionDialog.getByRole("button",{name:"Create and add",exact:true}).click();
   await expect(collectionDialog).not.toBeVisible();await expect(details).toBeVisible();expect(analyses).toBe(0);
   await details.getByRole("button",{name:"Create Mood Board node",exact:true}).click();
-  await expect(details.getByRole("status")).toContainText("Created Mood Board");
+  await expect(details.getByRole("status")).toContainText("Copying Mood Board");
   await expect(details).toBeVisible();expect(analyses).toBe(0);
   await details.getByRole("button",{name:"Use in Style",exact:true}).click();
   await expect(details.getByRole("status")).toContainText("description is saved");

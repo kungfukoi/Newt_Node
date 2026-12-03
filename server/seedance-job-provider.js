@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { providerProgressPercent } from "./generation-progress.js";
 import { kreaApiBaseUrl } from "../src/kreaApi.js";
+import { kreaErrorMessage } from "../src/kreaErrors.js";
 import { createAtlasClient } from "./atlas.js";
 
 export function providerKeyFingerprint(key) {
@@ -47,6 +48,7 @@ export function createSeedanceJobAdapter({ getKey, fetchImpl = fetch, extractKre
     const falProvider = spec.provider === "fal";
     const headers = { Authorization: `${falProvider ? "Key" : "Bearer"} ${key}`, "Content-Type": "application/json" };
     const safeMessage = (value) => String(value).replaceAll(key, "[redacted]").replace(/https?:\/\/[^\s]+/gi, "[provider URL]").slice(0, 600);
+    const failureText = (body, fallback) => falProvider ? providerFailureText(body, fallback) : kreaErrorMessage(body, fallback);
     // Direct queue HTTP avoids the SDK's automatic retries of paid POSTs.
     async function request(url, { submit = false, input, result = false } = {}) {
       const response = await fetchImpl(url, {
@@ -56,7 +58,7 @@ export function createSeedanceJobAdapter({ getKey, fetchImpl = fetch, extractKre
       });
       const body = await response.json();
       if (!response.ok) {
-        const detail = providerFailureText(body, `Provider returned HTTP ${response.status}.`);
+        const detail = failureText(body, `Provider returned HTTP ${response.status}.`);
         const message = safeMessage(detail);
         // A missing status/result, auth problem or 5xx is not proof the render failed.
         if ((submit && [400, 401, 403, 404, 422].includes(response.status)) || (result && [400, 422].includes(response.status))) {
@@ -78,7 +80,7 @@ export function createSeedanceJobAdapter({ getKey, fetchImpl = fetch, extractKre
         const status = String(data.status || "").toLowerCase();
         if (["failed", "cancelled", "canceled"].includes(status)) {
           throw Object.assign(
-            confirmedProviderFailure(safeMessage(providerFailureText(data, `Provider ${status} this generation.`))),
+            confirmedProviderFailure(safeMessage(failureText(data, `Provider ${status} this generation.`))),
             { providerStatus: status }
           );
         }
@@ -86,7 +88,7 @@ export function createSeedanceJobAdapter({ getKey, fetchImpl = fetch, extractKre
           const result = falProvider ? await request(`${queueRoot}/requests/${id}`, { result: true }) : data;
           if (result.error) {
             throw Object.assign(
-              confirmedProviderFailure(safeMessage(providerFailureText(result, "Provider reported generation failure."))),
+              confirmedProviderFailure(safeMessage(failureText(result, "Provider reported generation failure."))),
               { providerStatus: "failed" }
             );
           }

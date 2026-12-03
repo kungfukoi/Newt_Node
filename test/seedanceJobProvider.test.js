@@ -192,3 +192,22 @@ test("Atlas asynchronous parameter rejections stop recovery while generic connec
     await assert.rejects(client.poll({ requestId: "original" }), error => Boolean(error.confirmedFailure) === terminal);
   }
 });
+
+test("Krea submission exposes rejected fields while redacting credentials and URLs", async () => {
+  const calls = [];
+  const client = await adapter([{
+    status: 422,
+    body: { error: "Validation failed", details: { fieldErrors: {
+      generate_audio: [`Remove this field ${key} https://private.test/reference`]
+    } } }
+  }], calls)(spec("krea"));
+  await assert.rejects(client.submit(), error => {
+    assert.equal(error.confirmedFailure, true);
+    assert.equal(error.statusCode, 422);
+    assert.match(error.message, /generate_audio: Remove this field/);
+    assert.doesNotMatch(error.message, /test-only-not-a-real-key|private\.test/);
+    assert.ok(error.message.length <= 600);
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});

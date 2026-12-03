@@ -303,6 +303,9 @@ try {
   assert.equal((await (await request("/api/health")).json()).routes.directorCharacterDialogue, true);
   assert.equal((await (await request("/api/health")).json()).routes.directorStyleTransfer, true);
   assert.equal((await (await request("/api/health")).json()).routes.directorStyleTransferReferencePlan, 2);
+  assert.equal((await (await request("/api/health")).json()).routes.directorStyleFrameModel, "Seedream 5.5");
+  assert.equal((await (await request("/api/health")).json()).routes.directorStyleFrameCustomGrade, true);
+  assert.equal((await (await request("/api/health")).json()).routes.directorStyleFrameLightingGuide, true);
   assert.equal((await (await request("/api/health")).json()).routes.prepareCharacterDialogue, true);
   const emptySpeech = await fetch(api + "/api/node/prepare-character-dialogue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "Seedance 2.5" }) });
   assert.equal(emptySpeech.status, 400);
@@ -421,6 +424,16 @@ try {
   const nano21Atlas = await fetch(`${api}/api/node/generate-image`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "Nano Banana 2.1", prompt: "Routing validation only" }) });
   assert.equal(nano21Atlas.status, 400);
   assert.match((await nano21Atlas.json()).error, /Nano Banana 2.1.*not supported by Atlas/);
+  const postSeedream = (flags = {}) => fetch(`${api}/api/node/generate-image`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "Seedream 5.5", prompt: "Routing validation only", ...flags })
+  });
+  const styleFrame = await postSeedream({ directorStyleFrame: true });
+  assert.equal(styleFrame.status, 400);
+  assert.match((await styleFrame.json()).error, /Krea API key/);
+  const ordinarySeedream = await postSeedream();
+  assert.equal(ordinarySeedream.status, 400);
+  assert.match((await ordinarySeedream.json()).error, /Select Krea in Settings/);
   assert.deepEqual(
     JSON.parse(await readFile(path.join(sandbox, "server", "data", "runtime-settings.json"), "utf8")).modelProviderPreferences,
     expectedRouting

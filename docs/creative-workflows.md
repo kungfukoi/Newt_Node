@@ -47,8 +47,11 @@ Director does not silently cut off a reference when there are more than six in o
 | Photography | Professional still-image composition, lens perspective, pose, lighting, and visual hierarchy. |
 | Music Video | Stylized performance and music-driven pacing using the connected audio as timing authority. |
 | Montage | Distinct economical vignettes joined through deliberate visual and movement matches. |
+| StyleTransfer | The locked moodboard defines rendering. An approved still establishes its look on the scene before motion generation. |
 
 Music Video requires connected audio and a supported downstream route. Director currently validates music use for Seedance 2.0, Seedance 2.5, and MiniMax H3. Montage can use music when supplied but does not require it.
+
+For StyleTransfer, build the scene, select **Render Style Frame**, and open the preview to check the face, wardrobe, props, and environment against the moodboard. The generation prompt uses the Style node's Custom Grade roles with colors sampled from the board. Seedream receives the original moodboard and a location guide colored with its palette, alongside neutral character and prop guides. The render uses Seedream 5.5 on Krea and requires a Krea API key. Lock the Style Frame to approve it for the connected Video Model. Scene or reference changes require a fresh still. The approved still travels in the existing Director connection as a rendering reference.
 
 ### Still Duration
 

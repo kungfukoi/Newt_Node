@@ -39,6 +39,12 @@ export function resolveSeedanceRuntimeProvider({ preferredProvider, falKey, krea
   return "";
 }
 
+// Krea retired generate_audio on 2026-10-30. Silence is enforced locally
+// during finalization using settings.generateAudio, not by this API field.
+export function kreaSeedanceGenerationInput({ prompt, resolution, duration, aspectRatio }) {
+  return { prompt, resolution, duration, aspect_ratio: aspectRatio, enhance_prompt: false };
+}
+
 export function kreaSeedanceEndpoint(speed, modelName = "Seedance 2.0") {
   if (isSeedance25Model(modelName)) return "/generate/video/bytedance/seedance-2-5";
   return speed === "fast"

@@ -1,4 +1,6 @@
-import { filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources } from "./filmDirectorStyleTransfer.js";
+import { importLookbookMoodboardImages } from "./lookbookMoodboard.js";
+import { directorStyleFrameTag, filmDirectorStyleTransferDraftPatch, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources } from "./filmDirectorStyleTransfer.js";
+import { approvedFilmDirectorStyleFrameReference, directorStyleFrameModel, directorStyleFrameRequired, filmDirectorStyleFrameImageRequest, filmDirectorStyleFrameSource } from "./filmDirectorStyleFrame.js";
 import { CanvasTabs } from "./components/CanvasTabs.jsx";
 import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, createActiveCanvasSelector, canvasActivity, canvasCatalogItems, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
 import { vectorOutputSource } from "./outputExport.js";
@@ -144,7 +146,7 @@ import {
   Wrench,
   X
 } from "lucide-react";
-import { audioModelApi, composerApi, nodeApi, systemApi, stopRemoteVideoNode } from "./api/newtApi.js";
+import { audioModelApi, composerApi, nodeApi, styleLibraryApi, systemApi, stopRemoteVideoNode } from "./api/newtApi.js";
 import { findLtxVfxModel, ltxVfxModels, normalizeLtxVfxSettings } from "./ltxVfx.js";
 import { useProjectOutputCatalog } from "./useProjectOutputCatalog.js";
 import { nodeSchedulingKey, nodeBatchConcurrency } from "./nodeScheduling.js";
@@ -450,7 +452,7 @@ import {
   normalizeMinimaxH3Resolution
 } from "./minimaxH3.js";
 import { defaultModelProviderPreferences, normalizeModelProviderPreferences } from "./modelProviderRouting.js";
-import { imageModelReferenceLimit, imageReferenceProviderLabel } from "./imageReferenceLimits.js";
+import { imageModelReferenceLimit, imageReferenceLimitError, imageReferenceProviderLabel } from "./imageReferenceLimits.js";
 import { selectedSeedanceDraft, supportsSeedanceDraft, seedanceDraftProviderName, seedanceDraftHint, seedanceDraftsToFinish, seedanceVersion, seedanceDraftDeliveryContext, seedanceDraftFinishResolutions, seedanceDraftFinishLabel } from "./seedanceDraft.js";
 import { finishSeedanceDraft } from "./nodeRunners/seedanceDraft.js";
 import { SeedanceDraftBatchPicker } from "./components/SeedanceDraftBatchPicker.jsx";
@@ -2303,20 +2305,78 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const count = nodesRef.current.filter(node => node.type === kind).length + 1;
     const rect = canvasRef.current?.getBoundingClientRect();
     const position = active && rect?.width ? screenToScene(rect.left + rect.width / 2 - 180, rect.top + 100) : defaultNodePosition(count);
-    const data = createNodeData(kind, kind === "style" ? "Style" : "Mood Board", count);
-    const node = { id: createNodeId(kind), type: kind, ...position, data: {
-      ...data,
-      ...(kind === "style" ? lookSelectionPatch(value) : {
-        title: value.name, transferImages: value.examples.slice(0, maxTransferImages).map(image => ({ ...image, id: crypto.randomUUID() })),
-        libraryBoard: true, libraryBoardPrompt: value.prompt, locked: false, activated: false
-      })
-    } };
-    pushUndoSnapshot();
-    setNodes(current => [...current, node]);
-    setSelectedNodeIds([node.id]); recordFeatureUsage(kind, "add");
-    setSaveStatus(`Added ${kind === "style" ? "Style" : "Mood Board"} from Looks`);
+    const context = workflowRequestContext();
+    const scope = currentVideoScopeRef.current;
+    const targetCanvasId = activeCanvasId;
+    const addImportedNode = (images = []) => {
+      if (currentVideoScopeRef.current !== scope) {
+        setSaveStatus("Project changed while copying Mood Board images. Return to the project and add the board again.");
+        return;
+      }
+      const data = createNodeData(kind, kind === "style" ? "Style" : "Mood Board", count);
+      const node = { id: createNodeId(kind), type: kind, canvasId: targetCanvasId, ...position, data: {
+        ...data,
+        ...(kind === "style" ? lookSelectionPatch(value) : {
+          title: value.name, transferImages: images,
+          libraryBoard: true, libraryBoardPrompt: value.prompt, locked: false, activated: false
+        })
+      } };
+      pushUndoSnapshot();
+      setNodes(current => [...current, node]);
+      setSelectedNodeIds([node.id]); recordFeatureUsage(kind, "add");
+      setSaveStatus(`Added ${kind === "style" ? "Style" : "Mood Board"} from Looks`);
+    };
+    if (kind === "style") addImportedNode();
+    else {
+      setSaveStatus("Copying Mood Board images into the project...");
+      void importLookbookMoodboardImages(value.examples, {
+        workflowContext: context, maxImages: maxTransferImages,
+        uploadAsset: form => nodeApi.uploadAsset(form),
+        fetchImage: url => fetch(styleLibraryApi.catalogAssetUrl(url))
+      }).then(addImportedNode).catch(error => setSaveStatus(error.message || "Could not copy Mood Board images into the project."));
+    }
     onLibraryRequestConsumed?.();
   }, [active, libraryRequest]);
+
+  React.useEffect(() => {
+    const patches = new Map();
+    for (const node of nodes) {
+      if (node.type !== "skillDirector") continue;
+      const boards = filmDirectorStyleTransferBoardSources(incomingByNode[node.id]?.styleIn || []);
+      const patch = filmDirectorStyleTransferDraftPatch(node.data, filmDirectorStyleTransferReferences(node.data.skillApproach, boards).length > 0);
+      if (patch) patches.set(node.id, patch);
+    }
+    if (patches.size) setNodes(current => current.map(node => patches.has(node.id)
+      ? { ...node, data: { ...node.data, ...patches.get(node.id) } } : node));
+  }, [nodes, incomingByNode]);
+
+  const pendingLibraryBoardImports = React.useRef(new Set());
+  React.useEffect(() => {
+    if (!projectPackagePath) return;
+    const context = workflowRequestContext();
+    const scope = currentVideoScopeRef.current;
+    const projectPrefix = `/workflow-assets/${encodeURIComponent(context.workflowPackageId)}/inputs/`;
+    for (const board of nodes) {
+      const sources = board.type === "transfer" && board.data.libraryBoard ? board.data.transferImages || [] : [];
+      if (!sources.length || sources.every(image => String(image.localUrl || "").startsWith(projectPrefix))) continue;
+      const signature = JSON.stringify(sources);
+      const key = `${scope}:${board.id}:${signature}`;
+      if (pendingLibraryBoardImports.current.has(key)) continue;
+      pendingLibraryBoardImports.current.add(key);
+      void importLookbookMoodboardImages(sources, {
+        workflowContext: context, maxImages: maxTransferImages,
+        uploadAsset: form => nodeApi.uploadAsset(form),
+        fetchImage: url => fetch(styleLibraryApi.catalogAssetUrl(url))
+      }).then(images => {
+        if (currentVideoScopeRef.current !== scope) return;
+        setNodes(current => current.map(node => node.id === board.id && JSON.stringify(node.data.transferImages || []) === signature
+          ? { ...node, data: { ...node.data, transferImages: images.map((image, index) => ({ ...image, id: sources[index].id || image.id })) } }
+          : node));
+      }).catch(error => {
+        if (currentVideoScopeRef.current === scope) setSaveStatus(error.message || "Could not copy existing Mood Board images into the project.");
+      });
+    }
+  }, [nodes, projectPackagePath, projectId]);
 
   function addNode(type, position, options = {}) {
     const count = nodesRef.current.filter((node) => node.type === type).length + 1;
@@ -7711,7 +7771,12 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         return { status: "error" };
       }
       if (currentNode.type === "videoModel") {
-        currentNode = { ...currentNode, data: filmDirectorVideoSettings(currentNode.data, directorPackageForVideo(source, currentIncomingByNode)) };
+        const director = directorPackageForVideo(source, currentIncomingByNode);
+        if (director?.approach === "style-transfer" && !director.styleFrameUrl) {
+          updateNode(currentNode.id, { status: "error", error: directorStyleFrameRequired });
+          return { status: "error" };
+        }
+        currentNode = { ...currentNode, data: filmDirectorVideoSettings(currentNode.data, director) };
       }
     }
     const nodeReferenceContext = { nodes: referenceNodes, groups: graphGroups, edges: graphEdges, scopeNodeId: currentNode.id };
@@ -7774,7 +7839,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         ...(currentNode.type === "explore" ? { exploreStopRequested: false } : {}),
         ...(["text", "textAgent"].includes(currentNode.type) ? { lastRunModel: "" } : {}),
         ...(currentNode.type === "skillDirector" ? {
-          skillDirectorAction: currentNode.data.skillDirectorAction || "build",
+          skillDirectorAction: currentNode.data.skillDirectorAction === "styleFrame" ? "" : currentNode.data.skillDirectorAction || "build",
           skillDirectorQueuedAction: ""
         } : {})
       });
@@ -7959,6 +8024,41 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       }
 
       if (currentNode.type === "skillDirector") {
+        if (currentNode.data.skillDirectorAction === "styleFrame") {
+          const source = directorStyleFrameSourceForScene(currentNode, incoming);
+          if (!source) throw new Error("Build the StyleTransfer scene with a locked Mood Board before rendering a Style Frame.");
+          const model = directorStyleFrameModel;
+          const provider = "krea";
+          if (!enabledImageModels.includes(model)) throw new Error(`Enable ${model} in Settings to render a Style Frame.`);
+          if (modelProviderAvailability[provider] === false) throw new Error("Configure a Krea API key in Settings to render a Style Frame.");
+          if (!imageModelSupportedAspectRatios(model, provider).includes(source.aspectRatio)) {
+            throw new Error(`${model} through ${imageReferenceProviderLabel(provider)} cannot render ${source.aspectRatio}. Choose a supported scene aspect ratio.`);
+          }
+          const scope = remoteVideoScope(requestContext);
+          const moodboardUrls = new Set([
+            ...source.references.filter(item => item.type === "style").map(item => item.url),
+            ...(source.moodboards || []).map(board => board.url)
+          ]);
+          const palettes = await Promise.allSettled([...moodboardUrls].map(async url => {
+            const image = await loadCanvasImage(displayMediaUrl(url));
+            return [url, extractDominantPaletteColors(image, 10)];
+          }));
+          if (token.stopped || currentVideoScopeRef.current !== scope) return { status: "error" };
+          const paletteByUrl = new Map(fulfilledRunValues(palettes));
+          const { prompt, imagePromptItems, paletteReferenceUrls } = filmDirectorStyleFrameImageRequest(source, paletteByUrl);
+          const limitError = imageReferenceLimitError({ model, provider, count: imagePromptItems.length });
+          if (limitError) throw new Error(limitError);
+          token.groupId = createGenerationGroupId("director-style-frame");
+          const [image] = await runImageModelGeneration({
+            node: { ...currentNode, data: { title: `${currentNode.data.title || "Director"} Style Frame`, model, resolution: "2K", aspectRatio: source.aspectRatio, imageBackground: "opaque", directorStyleFrame: true, paletteReferenceUrls } },
+            prompt, imagePromptItems, workflowContext: requestContext, index: 0, generationGroupId: token.groupId
+          });
+          if (!image?.url) throw new Error("Style Frame generation returned no image.");
+          if (token.stopped || currentVideoScopeRef.current !== scope) return { status: "error" };
+          updateNode(currentNode.id, { status: "complete", error: "", skillDirectorStyleFrame: { url: image.url, thumbnailUrl: image.thumbnailUrl, source, approved: false } });
+          loadOutputHistory();
+          return { status: "complete" };
+        }
         const processed = await runSkillDirectorNode({
           node: currentNode,
           incoming,
@@ -12479,6 +12579,9 @@ function NodeBody({
       <SkillDirectorNodeBody
         generationProvider={modelProviderPreferences.seedance || "fal"}
         providerOptionProps={providerOptionProps}
+        styleFrameSource={normalizeFilmDirectorApproach(node.data.skillApproach) === "style-transfer"
+          ? directorStyleFrameSourceForScene(node, incoming) : null}
+        onPreviewOpen={onPreviewOpen}
         node={node}
         config={config}
         outputPort={outputPort}
@@ -21910,6 +22013,7 @@ function directorSceneUsesConnection(directorSource, itemSource, type = "image",
 
 function directorReferenceBindingText(references = []) {
   const bindings = references.map((reference) => {
+    if (reference.tag === directorStyleFrameTag) return `Use ${reference.tag} as the approved scene image and the primary rendering reference throughout.`;
     if (reference.type === "style") return `Use ${reference.tag} only as the authoritative rendering style reference, never as scene content or a starting frame.`;
     if (reference.type === "character") return `Use ${reference.tag} as the character identity reference.`;
     if (reference.type === "location") return `Use ${reference.tag} as the exact location and stage reference.`;
@@ -21918,17 +22022,11 @@ function directorReferenceBindingText(references = []) {
   return bindings.length ? `Director reference bindings: ${bindings.join(" ")}` : "";
 }
 
-function directorPackageForVideo(source = null, incomingByNode = {}) {
-  if (!source?.data?.skillDirectorBuilt || !source.data.resultText) return null;
-  const directorIncoming = incomingByNode[source.id] || {};
-  const musicReference = filmDirectorSupportsMusic(source.data.skillApproach)
-    ? connectedAssetItems(directorIncoming.musicIn).at(-1) || null
-    : null;
-  const usesMusic = filmDirectorUsesMusic(source.data.skillApproach, [musicReference]);
+function filmDirectorSceneImageReferences(source, directorIncoming) {
   const characterItems = directorIncoming.characterIn || [];
   const locationItems = directorIncoming.locationIn || [];
   const propItems = directorIncoming.imageIn || [];
-  const references = [
+  return [
     ...filmDirectorStyleTransferReferences(source.data.skillApproach, filmDirectorStyleTransferBoardSources(directorIncoming.styleIn)),
     ...characterItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "character", characterItems.length)).map(({ source: itemSource }) => ({
       type: "character",
@@ -21946,6 +22044,30 @@ function directorPackageForVideo(source = null, incomingByNode = {}) {
       url: connectedOutputUrl(itemSource, edge)
     }))
   ].filter((item) => item.tag && item.url);
+}
+
+function directorStyleFrameSourceForScene(source, incoming, references = filmDirectorSceneImageReferences(source, incoming)) {
+  const activeCharacters = new Set(references.filter(item => item.type === "character").map(item => item.tag));
+  const connections = (incoming.characterIn || []).filter(({ source: character }) => activeCharacters.has(characterTag(character)));
+  const characterImages = connections.map(({ source: character, edge }) => ({
+    tag: characterTag(character),
+    url: connectedOutputUrl(character, edge),
+    label: characterReferenceLabel(character, connections.length > 1)
+  })).filter(item => item.url);
+  return filmDirectorStyleFrameSource(source.data, references, filmDirectorStyleTransferBoardSources(incoming.styleIn), characterImages);
+}
+
+function directorPackageForVideo(source = null, incomingByNode = {}) {
+  if (!source?.data?.skillDirectorBuilt || !source.data.resultText) return null;
+  const directorIncoming = incomingByNode[source.id] || {};
+  const musicReference = filmDirectorSupportsMusic(source.data.skillApproach)
+    ? connectedAssetItems(directorIncoming.musicIn).at(-1) || null
+    : null;
+  const usesMusic = filmDirectorUsesMusic(source.data.skillApproach, [musicReference]);
+  const sceneReferences = filmDirectorSceneImageReferences(source, directorIncoming);
+  const frameSource = directorStyleFrameSourceForScene(source, directorIncoming, sceneReferences);
+  const styleFrame = approvedFilmDirectorStyleFrameReference(source.data.skillDirectorStyleFrame, frameSource);
+  const references = styleFrame ? [styleFrame, ...sceneReferences] : sceneReferences;
   const finalPrompt = [
     applyFilmDirectorAudioPolicyToPrompt(source.data.resultText, source.data.skillDirectorAudioMode, source.data.skillApproach, usesMusic),
     directorReferenceBindingText(references),
@@ -21973,7 +22095,8 @@ function directorPackageForVideo(source = null, incomingByNode = {}) {
     shotListNotes: source.data.shotListNotes || "",
     finalPrompt,
     references,
-    dialogue: directorDialoguePackage(source.data, characterItems.filter(({ source: itemSource }) => directorSceneUsesConnection(source, itemSource, "character", characterItems.length)), source.id),
+    ...(styleFrame ? { styleFrameUrl: styleFrame.url } : {}),
+    dialogue: directorDialoguePackage(source.data, (directorIncoming.characterIn || []).filter(({ source: itemSource }, _index, items) => directorSceneUsesConnection(source, itemSource, "character", items.length)), source.id),
     referenceVideoMode,
     referenceVideo,
     musicReference

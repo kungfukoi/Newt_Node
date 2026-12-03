@@ -237,7 +237,7 @@ export function buildColorLookPrompt({ visualLook = "", palette, userPrompt = ""
   ].filter(Boolean).join("\n\n");
 }
 
-export function buildColorGradePrompt({ description = "", palette } = {}) {
+export function buildColorGradePrompt({ description = "", palette, authoritative = false } = {}) {
   const analysis = Array.isArray(palette)
     ? analyzeColorLookPalette(palette)
     : palette;
@@ -253,7 +253,13 @@ export function buildColorGradePrompt({ description = "", palette } = {}) {
   ].filter(Boolean);
   const allHex = analysis.colors.map((color) => `"${color.hex}"`).join(", ");
 
-  return `COLOR GRADE:\n${gradeDescription}\n\nUse the following colors as a loose visual palette, not as literal flat colors:\n${categoryLines.join("\n")}\nPalette HEX values: [${allHex}]\n\n${colorLookPreservationInstruction}`;
+  const useColors = authoritative
+    ? "Use this palette when rendering the scene. The moodboard defines the colors used for shadows, midtones, highlights, and accents:"
+    : "Use the following colors as a loose visual palette, not as literal flat colors:";
+  const colorScope = authoritative
+    ? "Carry the moodboard's color relationships through the lighting, reflected light, surfaces and figures. Preserve the scene's design and tonal detail."
+    : colorLookPreservationInstruction;
+  return `COLOR GRADE:\n${gradeDescription}\n\n${useColors}\n${categoryLines.join("\n")}\nPalette HEX values: [${allHex}]\n\n${colorScope}`;
 }
 
 export function describeColorLook(analysis) {

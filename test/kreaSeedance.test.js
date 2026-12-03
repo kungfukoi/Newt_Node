@@ -6,6 +6,7 @@ import {
   estimateKreaSeedanceCost,
   extractKreaJobResultUrl,
   kreaSeedanceEndpoint,
+  kreaSeedanceGenerationInput,
   kreaSeedanceEditInput,
   kreaReferenceImageTarget,
   resolveSeedanceRuntimeProvider
@@ -121,4 +122,17 @@ test("Krea Seedance prompt budget is measured as UTF-8 bytes", () => {
 test("Krea Seedance leaves prompts below its provider-safe budget unchanged", () => {
   const prompt = "Director scene package\n\nAdditional direction:\nKeep the motion natural.";
   assert.equal(compactKreaSeedancePrompt(prompt), prompt);
+});
+
+test("Krea normal generation omits retired audio field and preserves authored input", () => {
+  const prompt = "Authored scene direction. ".repeat(250);
+  for (const generateAudio of [false, true]) {
+    const input = kreaSeedanceGenerationInput({ prompt, resolution: "4k", duration: 5, aspectRatio: "16:9", generateAudio });
+    assert.equal(input.prompt, prompt);
+    assert.equal(input.resolution, "4k");
+    assert.equal(input.duration, 5);
+    assert.equal(input.aspect_ratio, "16:9");
+    assert.equal(input.enhance_prompt, false);
+    assert.ok(!Object.hasOwn(input, "generate_audio"));
+  }
 });

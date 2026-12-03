@@ -17,6 +17,12 @@ export function buildImageGenerationRequest({
     prompt,
     ...(node.type === "explore" ? { exploreGeneration: true } : {}),
     ...(node.data.storyboardRevision ? { storyboardRevision: true } : {}),
+    ...(node.data.directorStyleFrame === true ? {
+      directorStyleFrame: true,
+      directorStyleFrameSceneSlots: imagePromptItems.flatMap((item, index) => item.role === "scene" ? [index] : []),
+      directorStyleFrameLightingSlots: imagePromptItems.flatMap((item, index) => item.lightingGuide ? [index] : []),
+      directorStyleFramePaletteUrls: node.data.paletteReferenceUrls || []
+    } : {}),
     model: node.data.model,
     aspectRatio: aspectRatio || node.data.aspectRatio,
     requestedAspectRatio: node.data.aspectRatio,

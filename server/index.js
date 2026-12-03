@@ -1,3 +1,5 @@
+import { compileDirectorStyleTransferPrompt, prepareDirectorStyleTransferRequest } from "../src/directorStyleTransferRequest.js";
+import { prepareDirectorStyleFrameReferences } from "./director-style-frame-references.js";
 import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { projectGraphForStorage } from "../src/projectCanvases.js";
 import { writeVectorDelivery } from "./vector-delivery.js";
@@ -98,7 +100,7 @@ import { fal } from "@fal-ai/client";
 import ffmpegStaticPath from "ffmpeg-static";
 import ffprobeStatic from "@ffprobe-installer/ffprobe";
 import { defaultEditEffectSettings, editCompareEffectId, findEditEffect, normalizeEditSourceType } from "../src/editEffects.js";
-import { apiErrorMessage } from "../src/apiErrors.js";
+import { kreaErrorMessage } from "../src/kreaErrors.js";
 import { buildTextAgentPrompt, normalizeTextAgentMessages, textAgentInstructions } from "../src/textAgent.js";
 import {
   defaultFalTextModel,
@@ -311,7 +313,7 @@ import {
 } from "../src/klingDirectorPromptOptimization.js";
 import { llmProviderUnavailableMessage, resolveLlmProvider } from "../src/llmProviders.js";
 import {
-  compactKreaSeedancePrompt as compactSeedancePrompt,
+  kreaSeedanceGenerationInput,
   estimateKreaSeedanceCost,
   kreaReferenceImageTarget,
   kreaSeedanceEndpoint,
@@ -1377,6 +1379,10 @@ function buildHealthPayload() {
       featureUsage: true,
       directorStyleTransfer: true,
       directorStyleTransferReferencePlan: 2,
+      directorStyleFrame: true,
+      directorStyleFrameModel: imageModelNames.seedream55,
+      directorStyleFrameCustomGrade: true,
+      directorStyleFrameLightingGuide: true,
       utilityImage: true,
       utilityVideo: true,
       ltxVfx: true,
@@ -4332,7 +4338,9 @@ app.post("/api/node/generate-image", imageGenerationRequestLimiter, async (req, 
       });
     }
 
-    const explicitKreaImageProvider = runtimeModelProviderPreferences.imageGeneration === "krea";
+    const imageProviderPreference = req.body.directorStyleFrame === true && selectedModel.displayName === imageModelNames.seedream55
+      ? "krea" : runtimeModelProviderPreferences.imageGeneration;
+    const explicitKreaImageProvider = imageProviderPreference === "krea";
     if (selectedModel.provider === "krea" && !explicitKreaImageProvider) {
       return res.status(400).json({ error: "Seedream 5.5 requires Krea. Select Krea in Settings > Model Providers > Image Model." });
     }
@@ -4347,7 +4355,7 @@ app.post("/api/node/generate-image", imageGenerationRequestLimiter, async (req, 
       Boolean(process.env.KREA_API_KEY) &&
       selectedModel.provider.startsWith("fal-") &&
       supportsKreaModel("image", selectedModel.displayName));
-    const imageReferenceProvider = runtimeModelProviderPreferences.imageGeneration === "atlas"
+    const imageReferenceProvider = imageProviderPreference === "atlas"
       ? "atlas"
       : usesKreaImageFallback
         ? "krea"
@@ -4373,7 +4381,7 @@ app.post("/api/node/generate-image", imageGenerationRequestLimiter, async (req, 
     if (usesKreaImageFallback && isNanoBanana21Model(selectedModel.displayName) && String(req.body.aspectRatio).toLowerCase() === "auto") {
       aspectRatio = nanoBanana21Ratios("krea").includes(aspectRatio) ? aspectRatio : "4:1";
     }
-    if (runtimeModelProviderPreferences.imageGeneration === "atlas") {
+    if (imageProviderPreference === "atlas") {
       if (!supportsAtlasImageModel(selectedModel.displayName)) {
         return res.status(400).json({
           error: `${selectedModel.displayName} is not supported by Atlas Cloud. Choose OpenAI Image 2.6, OpenAI Image 2, Nano Banana 2, Nano Banana Pro, or REVE 2.1, or change Image Generation in Settings.`
@@ -5108,7 +5116,18 @@ async function runKreaImageModel(
     // Decode every reference before the first upload; invalid local assets never reach paid work.
     await Promise.all(imagePromptUrls.map(readLocalAsset));
   }
-  const referenceUrls = await Promise.all(imagePromptUrls.map(uploadLocalOutputToKrea));
+  const sceneSlots = req.body.directorStyleFrame === true && selectedModel.displayName === imageModelNames.seedream55
+    ? req.body.directorStyleFrameSceneSlots : undefined;
+  const lightingSlots = req.body.directorStyleFrameLightingSlots ?? [];
+  const paletteUrls = req.body.directorStyleFramePaletteUrls ?? [];
+  if (sceneSlots !== undefined && (!Array.isArray(paletteUrls) || paletteUrls.some(url => !isLocalAssetUrl(url)))) {
+    throw httpError(400, "Style Frame lighting guides require managed Mood Board image references.");
+  }
+  const preparedReferences = sceneSlots === undefined ? null
+    : await prepareDirectorStyleFrameReferences(imagePromptUrls, sceneSlots, readLocalAsset, { lightingSlots, paletteUrls });
+  const referenceUrls = preparedReferences
+    ? await Promise.all(preparedReferences.map(asset => uploadAssetBufferToKrea(asset)))
+    : await Promise.all(imagePromptUrls.map(url => uploadLocalOutputToKrea(url)));
   const submittedPrompt = promptWithReferenceLabels(
     prompt,
     imagePromptUrls.map((url, index) => ({
@@ -5183,6 +5202,7 @@ async function runKreaImageModel(
       imagePromptCount: referenceUrls.length,
       ...(selectedModel.displayName === imageModelNames.seedream55 && { background: input.background, width: input.width, height: input.height }),
       imagePromptLabels: cleanReferenceLabels,
+      ...(preparedReferences ? { styleFrameNeutralSceneReferenceCount: sceneSlots.length - lightingSlots.length, styleFrameLightingGuideCount: lightingSlots.length } : {}),
       runtimeProvider: "krea"
     },
     cost,
@@ -6953,6 +6973,19 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
     const styleTransferOverride = filmDirectorStyleTransferOverride(req.body.filmDirector?.references || []);
     if (styleTransferOverride) prompt = `${prompt}\n\n${styleTransferOverride}`;
     const selectedVideoModel = resolveVideoModel(req.body.model);
+    if (req.body.filmDirector) {
+      const prepared = prepareDirectorStyleTransferRequest({ prompt, filmDirector: req.body.filmDirector,
+        model: selectedVideoModel.displayName,
+        directReferenceUrls: [...(req.body.referenceImageUrls || []), ...(req.body.characterReferenceUrls || []), ...(req.body.referenceVideoUrls || [])] });
+      prompt = prepared.prompt;
+      req.body.filmDirector = prepared.filmDirector;
+      if (prepared.filmDirector?.approach === "style-transfer" && /minimax/i.test(selectedVideoModel.displayName)) {
+        req.body.minimaxH3 = { ...req.body.minimaxH3, enablePromptExpansion: false };
+      }
+      if (!/seedance/i.test(selectedVideoModel.displayName)) {
+        prompt = compileDirectorStyleTransferPrompt({ prompt, filmDirector: prepared.filmDirector });
+      }
+    }
     const requestedSeedanceProvider = runtimeModelProviderPreferences.seedance;
     const seedanceExtend = isSeedance25Model(selectedVideoModel.displayName) && req.body.seedanceExtend === true;
     const extendReference = (url) => extendSeedanceVideo(url, {
@@ -7258,8 +7291,8 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
             audioNames: normalizeReferenceNames(req.body.referenceAudioLabels, referenceAudioUrls.length, "Audio")
           }, { bracketSyntax: false })
         : prompt;
-    if (seedance25) {
-      submittedPrompt = compileSeedanceStyleTransferPrompt({ prompt: submittedPrompt, filmDirector, imageReferences: referenceImages });
+    submittedPrompt = compileSeedanceStyleTransferPrompt({ prompt: submittedPrompt, filmDirector, imageReferences: referenceImages });
+    if (seedance25 || filmDirector?.approach === "style-transfer") {
       submittedPrompt = seedanceSubmittedPrompt(submittedPrompt, runtimeProvider, {
         hasStartFrame: Boolean(startFrameUrl),
         hasEndFrame: Boolean(startFrameUrl && endFrameUrl)
@@ -7321,7 +7354,14 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
           startFrameCount: startFrameUrl ? 1 : 0, endFrameCount: endFrameUrl ? 1 : 0,
           ...(seedance25 && req.body.seedanceExtend === true ? { seedanceExtend: true } : {}),
           referenceImageCount: referenceImageUrls.length, referenceImageNames,
-          ...(seedance25 && filmDirector?.approach === "style-transfer" ? { directorStyleTransfer: { version: 2, styleImageCount: directorReferences.filter(item => item.type === "style").length, referenceRoles: referenceImages.map((item, index) => ({ slot: index + 1, role: directorReferences.find(reference => reference.url === item.url)?.type || "content" })) } } : {}),
+          ...(filmDirector?.approach === "style-transfer" ? { directorStyleTransfer: {
+            version: 2,
+            styleImageCount: directorReferences.filter(item => item.type === "style" && item.url !== filmDirector.styleFrameUrl).length,
+            referenceRoles: referenceImages.map((item, index) => {
+              const reference = directorReferences.find(reference => reference.url === item.url);
+              return { slot: index + 1, role: item.url === filmDirector.styleFrameUrl ? "style-frame" : reference?.type || "content" };
+            })
+          } } : {}),
           referenceVideoCount: referenceVideoUrls.length, referenceVideoNames, referenceAudioCount: referenceAudioUrls.length,
           referenceVideoDurations: referenceVideoDurations.map(seconds => seconds > 0 ? seconds : null),
           referenceVideoDurationSeconds: referenceVideoUrls.length && referenceVideoDurations.some(seconds => !(seconds > 0))
@@ -7424,13 +7464,9 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
       runtimeAspectRatio = kreaAspectRatio;
       runtimeDurationSeconds = editing ? sourceDurationSeconds : seedance25 && duration === "auto" ? 5 : durationToSeconds(duration);
       const input = {
-        ...(editing ? kreaSeedanceEditInput({ prompt: submittedPrompt, resolution, sourceDurationSeconds }) : {
-          prompt: submittedPrompt,
-          resolution,
-          duration: runtimeDurationSeconds,
-          aspect_ratio: kreaAspectRatio,
-          ...(seedance25 ? { enhance_prompt: false } : { generate_audio: generateAudio })
-        }),
+        ...(editing ? kreaSeedanceEditInput({ prompt: submittedPrompt, resolution, sourceDurationSeconds }) : kreaSeedanceGenerationInput({
+          prompt: submittedPrompt, resolution, duration: runtimeDurationSeconds, aspectRatio: kreaAspectRatio
+        })),
         ...(draftMode ? { draft: true } : {})
       };
       submittedPrompt = input.prompt;
@@ -8968,7 +9004,10 @@ function buildKlingFilmDirectorMultiPrompt({ filmDirector, fullPrompt, durationS
       `${cut.shotFrame}, ${cut.shotType}, ${cut.cameraMovement}: ${cut.description}`
     )).join(" Then ");
     return {
-      prompt: rewriteKlingReferenceMentions(clipSkillDirectorText([filmDirectorStyleTransferOverride(filmDirector.references, { compact: true }), shotDirection, globalDirection].filter(Boolean).join("\n"), 2300), mentionMap),
+      prompt: rewriteKlingReferenceMentions(clipSkillDirectorText(compileDirectorStyleTransferPrompt({
+        prompt: [filmDirectorStyleTransferOverride(filmDirector.references, { compact: true }), shotDirection, globalDirection].filter(Boolean).join("\n"),
+        filmDirector, compact: true
+      }), 2300), mentionMap),
       duration: durations[index]
     };
   });
@@ -18920,7 +18959,9 @@ async function runFilmDirectorDraft({
     referenceVideoAnalysis: resolvedReferenceVideoAnalysis,
     imageDescriptions: imageContext.descriptions
   });
-  const llmResult = await runTextLlm({
+  const planWithImages = normalizeFilmDirectorApproach(approach) === "style-transfer";
+  const llmResult = await (planWithImages ? runMediaDescriptionLlm : runTextLlm)({
+    ...(planWithImages ? { inputs: visualInputs, mediaType: "image" } : {}),
     prompt,
     systemPrompt: skillDirectorSystemPrompt(),
     falModel: model,
@@ -22750,15 +22791,6 @@ async function responseJson(response) {
   } catch {
     return { error: text.slice(0, 1000) };
   }
-}
-
-function kreaErrorMessage(data, fallback) {
-  const errorCode = String(data?.error?.code || data?.code || "").trim().toLowerCase();
-  const hasMessage = Boolean(data?.error?.message || data?.message || data?.detail || data?.errors);
-  if (errorCode === "internal" && !hasMessage) {
-    return "Krea Seedance failed internally after accepting the request. Retry once, or select Fal for Seedance in Settings if Krea continues to fail.";
-  }
-  return apiErrorMessage(data?.error ?? data?.message ?? data?.detail ?? data?.errors, fallback);
 }
 
 async function uploadKreaReferenceImage(publicPath, capturedKey) {

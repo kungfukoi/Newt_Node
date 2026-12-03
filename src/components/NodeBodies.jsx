@@ -1,4 +1,5 @@
 import { filmDirectorStyleTransferError } from "../filmDirectorStyleTransfer.js";
+import { directorStyleFrameModel, filmDirectorStyleFrameIsCurrent } from "../filmDirectorStyleFrame.js";
 import { useEffect, useRef } from "react";
 import TextSplitDivider from "./TextSplitDivider.jsx";
 import { textAgentSplitRatio } from "../textAgent.js";
@@ -421,6 +422,8 @@ function SkillDirectorCollapsedPortRail({ node, ports = [], onConnectStart, onDi
 
 export function SkillDirectorNodeBody({
   providerOptionProps,
+  styleFrameSource,
+  onPreviewOpen,
   node,
   config,
   outputPort,
@@ -548,6 +551,9 @@ export function SkillDirectorNodeBody({
   const motionDirection = node.data.motionDirection || node.data.motionBrief || "";
   const shotList = formatSkillDirectorShotListDisplay(node.data.shotList || "");
   const built = Boolean(node.data.skillDirectorBuilt && node.data.resultText);
+  const styleFrame = node.data.skillDirectorStyleFrame;
+  const currentStyleFrame = filmDirectorStyleFrameIsCurrent(styleFrame, styleFrameSource);
+  const styleFrameApproved = currentStyleFrame && styleFrame.approved === true;
   const revisionOpen = Boolean(node.data.skillDirectorRevisionOpen);
   const revisionNotes = node.data.skillDirectorRevisionNotes || "";
   const revisionHistory = Array.isArray(node.data.skillDirectorRevisionHistory) ? node.data.skillDirectorRevisionHistory : [];
@@ -1439,6 +1445,38 @@ export function SkillDirectorNodeBody({
       <button className="run-node-button" onClick={() => runAction("build")} disabled={running || !canBuild}>
         {running ? "Running..." : built ? "Rebuild Scene" : "Build Scene"}
       </button>
+
+      {approachValue === "style-transfer" && built && (
+        <section className="skill-director-stage-card" aria-label="Style Frame">
+          <div className="skill-director-stage-heading">
+            <div>
+              <strong>Style Frame</strong>
+              <small>{!styleFrameSource ? "Build the scene with a locked Mood Board." : styleFrame?.url && !currentStyleFrame
+                ? "Scene inputs changed. Render a new frame."
+                : styleFrameApproved ? "Approved for video."
+                  : "Approve the opening frame before generating video."}</small>
+            </div>
+            <div className="skill-director-stage-actions">
+              <SkillDirectorLockButton
+                locked={styleFrameApproved}
+                disabled={running || !currentStyleFrame}
+                label={styleFrameApproved ? "Unlock Style Frame" : "Lock Style Frame"}
+                onClick={() => onUpdate(node.id, { skillDirectorStyleFrame: { ...styleFrame, approved: !styleFrameApproved } })}
+              />
+            </div>
+          </div>
+          {styleFrame?.url && (
+            <button type="button" className="skill-director-style-frame-preview" aria-label="View full-size Style Frame"
+              onClick={() => onPreviewOpen?.({ ...styleFrame, type: "image", label: "Director Style Frame" })}>
+              <img src={displayMediaUrl(styleFrame.thumbnailUrl || styleFrame.url)} alt="Director Style Frame" />
+            </button>
+          )}
+          <button type="button" className="skill-director-secondary-run" onClick={() => runAction("styleFrame")}
+            disabled={running || !styleFrameSource}>
+            {styleFrame?.url ? "Render again" : "Render Style Frame"} · {directorStyleFrameModel}
+          </button>
+        </section>
+      )}
 
       {built && (
         <details

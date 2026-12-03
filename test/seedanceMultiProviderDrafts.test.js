@@ -1,3 +1,4 @@
+import { compileDirectorStyleTransferPrompt, prepareDirectorStyleTransferRequest } from "../src/directorStyleTransferRequest.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
@@ -11,7 +12,7 @@ import { createAtlasMedia } from "../server/atlas-media.js";
 import { createSeedanceDraftStore } from "../server/seedance-drafts.js";
 import { createSeedanceJobAdapter, providerKeyFingerprint } from "../server/seedance-job-provider.js";
 import { createRemoteVideoJobs } from "../server/remote-video-jobs.js";
-import { resolveSeedanceRuntimeProvider, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactKreaSeedancePrompt as compactSeedancePrompt, estimateKreaSeedanceCost } from "../src/kreaSeedance.js";
+import { resolveSeedanceRuntimeProvider, kreaSeedanceEndpoint, kreaSeedanceEditInput, kreaSeedanceGenerationInput, estimateKreaSeedanceCost } from "../src/kreaSeedance.js";
 import { mergeSeedanceDirectorReferences } from "../src/seedanceDirectorReferences.js";
 import { filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt } from "../src/filmDirectorStyleTransfer.js";
 import { normalizeVideoGenerationResult } from "../src/nodeRunners/videoModels.js";
@@ -39,16 +40,30 @@ function routeHarness(provider, { missingKey = false, rotateDuringUpload = false
     if (rotateDuringUpload) env[keyName] = "changed-key";
     return "https://example.test/reference";
   };
+  const routeHelper = name => {
+    const start = source.indexOf(`function ${name}(`);
+    return source.slice(start, source.indexOf("\n}", start) + 2);
+  };
+  const normalizeChoice = new Function(`return ${routeHelper("normalizeChoice")}`)();
+  const normalizeDuration = new Function("normalizeChoice", `return ${routeHelper("normalizeDuration")}`)(normalizeChoice);
+  const captureModel = async (req, res, { prompt }) => {
+    spec = { input: { prompt }, filmDirector: req.body.filmDirector, minimaxH3: req.body.minimaxH3 };
+    return res.status(202).json({ job: { runId: req.body.generationRunId, state: "accepted" } });
+  };
   const deps = {
+    compileDirectorStyleTransferPrompt, prepareDirectorStyleTransferRequest,
+    normalizeChoice, normalizeDuration,
+    normalizeAspectRatio: new Function("normalizeChoice", `return ${routeHelper("normalizeAspectRatio")}`)(normalizeChoice),
     filmDirectorStyleTransferError, filmDirectorStyleTransferOverride, compileSeedanceStyleTransferPrompt,
-    ...seedance, ...drafts, resolveSeedanceRuntimeProvider, providerKeyFingerprint, kreaSeedanceEndpoint, kreaSeedanceEditInput, compactSeedancePrompt, estimateKreaSeedanceCost, mergeSeedanceDirectorReferences, supportsAtlasVideoModel,
+    ...seedance, ...drafts, resolveSeedanceRuntimeProvider, providerKeyFingerprint, kreaSeedanceEndpoint, kreaSeedanceEditInput, kreaSeedanceGenerationInput, estimateKreaSeedanceCost, mergeSeedanceDirectorReferences, supportsAtlasVideoModel,
     prepareSeedanceOutpaint, videoOutpaintService: { prepare: async body => ({ ...outpaintFixture, plan: { ...outpaintFixture.plan, settings: { ...outpaintFixture.plan.settings, ...body.videoOutpaint } } }) },
+    runMinimaxH3Video: captureModel, runGeminiOmniVideo: captureModel, runKlingO3Video: captureModel,
     console: { error: () => {} },
     path, rootDir: "/fixture", outputsDir: "/fixture/outputs", localWorkflowAssetDirName: () => "workflow", verifyVideoOutputDestination: async () => ({}),
     seedanceSubmittedPrompt, validateAtlasSeedanceDurations,
     app: { post: (_path, callback) => { handler = callback; } }, durableVideoRequestHandler: callback => callback,
-    process: { env }, runtimeModelProviderPreferences: { seedance: provider },
-    updateCurrentGenerationProgress: () => {}, resolveVideoModel: model => ({ displayName: model, provider: "fal-seedance-25" }),
+    process: { env }, runtimeModelProviderPreferences: { seedance: provider, minimaxH3: provider },
+    updateCurrentGenerationProgress: () => {}, resolveVideoModel: model => ({ displayName: model, provider: ({"MiniMax H3":"fal-minimax-h3","Gemini Omni Flash":"google-gemini-omni","Kling O3 Pro":"fal-kling-o3-pro","Kling O3 4K":"fal-kling-o3-4k"})[model] || "fal-seedance-25" }),
     isLocalAssetUrl: url => url.startsWith("/outputs/"), httpError: (status, message) => Object.assign(Error(message), { status }),
     missingModelProviderApiKeyMessage: (model, provider) => `Enable the selected ${provider} key for ${model}.`,
     providerSupportedModels: () => [], filmDirectorUsesMusic: () => false,
@@ -384,3 +399,52 @@ test("receipts distinguish providers and require the original Atlas key even wit
   await assert.rejects(store.complete(krea.receiptId), /original Krea/);
   await assert.rejects(store.complete(fal.receiptId, { resolution: "4k" }), /Fal supports finishing drafts at 1080p/);
 });
+
+for (const generateAudio of [true, false]) {
+  test(`Krea Seedance 2.0 route omits retired audio field when Generate Audio is ${generateAudio}`, async () => {
+    const h = routeHarness("krea");
+    const prompt = "Authored martial arts sequence. ".repeat(200).trim();
+    const response = await h.run({ model: "Seedance 2.0", seedanceDraft: false, resolution: "4k", duration: "5 seconds", generateAudio, prompt,
+      referenceImageUrls: ["/outputs/girl.png", "/outputs/dojo.png"] });
+    assert.equal(response.statusCode, 202, JSON.stringify(response.body));
+    assert.equal(h.spec.endpoint, "/generate/video/bytedance/seedance-2");
+    assert.equal(h.spec.input.generate_audio, undefined);
+    assert.equal(h.spec.input.enhance_prompt, false);
+    assert.equal(h.spec.input.prompt, prompt);
+    assert.equal(h.spec.input.resolution, "4k");
+    assert.equal(h.spec.input.reference_images.length, 2);
+    assert.equal(h.spec.settings.generateAudio, generateAudio);
+  });
+}
+
+for (const provider of ["atlas", "krea", "fal"]) {
+  test(`${provider} Seedance 2.0 compiles StyleTransfer reference roles`, async () => {
+    const h=routeHarness(provider);
+    const response=await h.run({model:"Seedance 2.0",seedanceDraft:false,resolution:"480p",duration:"5 seconds",prompt:"Scene Overview:\nA girl practices.\n\nShot List:\nCUT 1: Block then punch.",filmDirector:{approach:"style-transfer",styleDirection:"Red and blue ink illustration.",references:[
+      {type:"style",tag:"@DirectorStyle1",url:"/outputs/style.png"},
+      {type:"character",tag:"@Girl",url:"/outputs/girl.png"}
+    ]}});
+    assert.equal(response.statusCode,202,JSON.stringify(response.body));
+    assert.match(h.spec.input.prompt,/^SEEDANCE STYLETRANSFER REFERENCE PLAN v2/);
+    assert.match(h.spec.input.prompt,/@Image1: rendering technique ONLY/);
+    assert.match(h.spec.input.prompt,/@Image2: character identity/);
+    assert.equal(h.spec.settings.directorStyleTransfer.version,2);
+    assert.equal(h.spec.settings.directorStyleTransfer.styleImageCount,1);
+  });
+}
+
+for (const model of ["MiniMax H3", "Gemini Omni Flash", "Kling O3 Pro", "Kling O3 4K"]) {
+  test(`${model} dispatch receives shared StyleTransfer roles before its native mapper`, async () => {
+    const h=routeHarness("fal");
+    const response=await h.run({model,seedanceDraft:false,prompt:"Style Direction:\nStyleTransfer is blocked.\n\nShot List:\nCUT 1: @Girl punches.",filmDirector:{approach:"style-transfer",references:[
+      {type:"style",tag:"@DirectorStyle1",url:"/outputs/style.png"},
+      {type:"character",tag:"@Girl",url:"/outputs/girl.png"}
+    ]}});
+    assert.equal(response.statusCode,202,JSON.stringify(response.body));
+    assert.match(h.spec.input.prompt,/^DIRECTOR STYLETRANSFER REFERENCE PLAN v2/);
+    assert.match(h.spec.input.prompt,/@DirectorStyle1: rendering technique ONLY/);
+    assert.match(h.spec.input.prompt,/@Girl: character identity/);
+    assert.doesNotMatch(h.spec.input.prompt,/StyleTransfer is blocked/);
+    if(model==="MiniMax H3") assert.equal(h.spec.minimaxH3.enablePromptExpansion,false);
+  });
+}

@@ -181,9 +181,17 @@ export async function fetchJsonApi(path, options = {}, label = "Request", { retr
     options.signal?.throwIfAborted();
   }
 
-  if (path === "/api/node/generate-image" && isNanoBanana21Model(JSON.parse(options.body || "{}").model)) {
-    const health = await getJson("/api/health", "Could not verify Nano Banana 2.1 support.");
-    if (health.routes?.nanoBanana21 !== true) throw new Error("Restart the NewtNode backend to activate Nano Banana 2.1. No generation was submitted.");
+  if (path === "/api/node/generate-image") {
+    const imageBody = JSON.parse(options.body || "{}");
+    if (isNanoBanana21Model(imageBody.model)) {
+      const health = await getJson("/api/health", "Could not verify Nano Banana 2.1 support.");
+      if (health.routes?.nanoBanana21 !== true) throw new Error("Restart the NewtNode backend to activate Nano Banana 2.1. No generation was submitted.");
+    }
+    if (imageBody.directorStyleFrame === true && Array.isArray(imageBody.directorStyleFrameSceneSlots)) {
+      const health = await getJson("/api/health", "Could not verify Style Frame Custom Grade support.");
+      if (health.routes?.directorStyleFrameCustomGrade !== true) throw new Error("Restart the NewtNode backend to activate Style Frame Custom Grade. No generation was submitted.");
+      if (imageBody.directorStyleFrameLightingSlots?.length && health.routes?.directorStyleFrameLightingGuide !== true) throw new Error("Restart the NewtNode backend to activate Style Frame lighting guides. No generation was submitted.");
+    }
   }
   const requestUrl = preferClientProxy ? path : preferControlServer ? `${localControlApiBaseUrl}${path}` : localApiFetchUrl(path);
   let response;
