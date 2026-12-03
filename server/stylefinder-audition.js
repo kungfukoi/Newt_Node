@@ -1,33 +1,13 @@
-import path from "node:path";
-import { readFile,stat } from "node:fs/promises";
-import { createStyleFinderCatalog, selectStyleFinderPage } from "./stylefinder-catalog.js";
-import { readStyleFinderOverrides } from "./stylefinder-overrides.js";
-import { createCompactStyleFinderSource, curatedStyleFinderPath } from "./stylefinder-compact.js";
+import { selectStyleFinderPage } from "./stylefinder-catalog.js";
 
 const prefix="stylefinder-";
 const fail=(message,status=503)=>{throw Object.assign(new Error(message),{status});};
 const browseCategories=(categories,looks)=>[...new Set([...categories,...looks.map(look=>look.category).filter(Boolean)])];
-export function createStyleFinderAudition({directory,readSharedCompact=async()=>null,readCreatedLooks=async()=>[],readSharedLooks=async()=>null}) {
-  let cached;
-  const readCompact = createCompactStyleFinderSource(directory);
-  async function activeCompact(){return await readSharedCompact() || readCompact();}
+export function createStyleFinderAudition({readSharedCompact=async()=>null,readCreatedLooks=async()=>[],readSharedLooks=async()=>null}={}) {
   async function read(){
-    const compact = await activeCompact();
+    const compact = await readSharedCompact();
     if (compact) return compact;
-    try{
-      const filename=path.join(directory,"stylefinder-audition.json"),info=await stat(filename);
-      if(info.size>64*1024*1024)throw Error("Index too large");
-      const overrides=await readStyleFinderOverrides(directory);
-      const key=`${info.mtimeMs}:${info.size}:${overrides.key}`;
-      if(cached?.key===key)return cached.catalog;
-      const manifest=JSON.parse(await readFile(filename,"utf8"));
-      if(manifest.version!==1||!path.isAbsolute(manifest.sourceDirectory)||!manifest.snapshot?.ready||!Array.isArray(manifest.snapshot.styles)||manifest.snapshot.styles.length>50000)throw Error("Invalid index");
-      for(const style of manifest.snapshot.styles){
-        if(!/^[a-z0-9-]{1,100}$/.test(style.id)||typeof style.name!=="string"||!Array.isArray(style.tags)||!Array.isArray(style.examples))throw Error("Invalid look");
-      }
-      const catalog=createStyleFinderCatalog({root:manifest.sourceDirectory,initialSnapshot:manifest.snapshot,imageEndpoint:"/api/style-library/stylefinder-image",overrides:overrides.styles});
-      cached={key,catalog};return catalog;
-    }catch(error){if(error.status)throw error;fail("The local catalog is unavailable. Index your mirror folder, then refresh.");}
+    fail("Set the Shared Looks Catalog folder in Settings → Library Sources.");
   }
   function style(value){
     const id=prefix+value.id;
@@ -83,24 +63,9 @@ export function createStyleFinderAudition({directory,readSharedCompact=async()=>
     if(!compact)fail("The shared catalog image is unavailable. Refresh the catalog.",404);
     return compact.asset(file,version);
   }
-  async function curatedAsset(url) {
-    if (!curatedStyleFinderPath.test(url)) return null;
-    return (await readCompact())?.curatedAsset(url);
-  }
-  return {search,searchShared,searchSharedUserLooks,detail,asset,curatedAsset};
+  return {search,searchShared,searchSharedUserLooks,detail,asset};
 }
-export function registerStyleFinderCuratedImages(app, catalog) {
-  app.get(curatedStyleFinderPath, async (req,res,next) => {
-    try {
-      const asset = await catalog.curatedAsset(req.path);
-      if (!asset) return next();
-      res.sendFile(asset.filename, {headers:{"Content-Type":asset.mimeType,"Cache-Control":"private, max-age=60","X-Content-Type-Options":"nosniff"}});
-    } catch (error) {
-      res.status(error.status || 404).json({error:"This curated image is unavailable in the compact catalog."});
-    }
-  });
-}
-export function registerStyleFinderAuditionRoutes(app,options,catalog=createStyleFinderAudition(options)){
+export function registerStyleFinderAuditionRoutes(app,catalog){
   const error=(res,e)=>res.status(e.status||503).json({error:e.status?e.message:"This image is unavailable in the local catalog folder."});
   app.get("/api/style-library/stylefinder",async(req,res)=>{try{res.json(await catalog.search({...req.query,refresh:req.query.refresh==="1",own:req.query.own==="1"}));}catch(e){error(res,e);}});
   app.get("/api/style-library/shared-user-looks",async(req,res)=>{

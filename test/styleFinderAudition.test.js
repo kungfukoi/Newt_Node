@@ -7,8 +7,10 @@ import express from "express";
 import sharp from "sharp";
 import { indexStyleFinder } from "../scripts/indexStyleFinder.mjs";
 import { packStyleFinder } from "../scripts/packStyleFinder.mjs";
-import { createStyleFinderAudition,registerStyleFinderAuditionRoutes,registerStyleFinderCuratedImages } from "../server/stylefinder-audition.js";
-import { compactStyleFinderSetting } from "../server/stylefinder-compact.js";
+import { createStyleFinderAudition,registerStyleFinderAuditionRoutes } from "../server/stylefinder-audition.js";
+import { createStyleFinderCatalog } from "../server/stylefinder-catalog.js";
+import { readStyleFinderOverrides } from "../server/stylefinder-overrides.js";
+import { createLookbookStorage } from "../server/lookbook-storage.js";
 
 const jpeg = await sharp({create:{width:2,height:2,channels:3,background:"#987654"}}).jpeg().toBuffer();
 
@@ -28,9 +30,14 @@ async function fixture(t){
   await writeFile(path.join(source,"img/second.html"),jpeg);
   await writeFile(path.join(source,"library/ink.html"),'<h1 class="sp-name">Ink</h1><a class="sp-kind">Techniques</a><section id="sp-observations"><p class="sp-prose">Fine ink on warm paper.</p></section><img class="sp-render" src="../img/first.html"><img class="sp-render" src="/img/second.html"><img class="sp-render" src="../img/ink.jpg">');
   await indexStyleFinder(source,directory);
-  return {root,source,directory,catalog:createStyleFinderAudition({directory})};
+  const readIndexedFixture=async()=>{
+    const {snapshot}=JSON.parse(await readFile(path.join(directory,"stylefinder-audition.json"),"utf8"));
+    const overrides=await readStyleFinderOverrides(directory);
+    return createStyleFinderCatalog({root:source,initialSnapshot:snapshot,imageEndpoint:"/api/style-library/stylefinder-image",overrides:overrides.styles});
+  };
+  return {root,source,directory,catalog:createStyleFinderAudition({readSharedCompact:readIndexedFixture})};
 }
-test("Compact StyleFinder serves curated URLs after moving with the source offline", async t => {
+test("The configured compact catalog serves versioned images after the mirror goes offline", async t => {
   const f = await fixture(t);
   const override = localOverride();
   await writeFile(path.join(f.directory, "stylefinder-overrides.json"), JSON.stringify(override));
@@ -63,28 +70,32 @@ test("Compact StyleFinder serves curated URLs after moving with the source offli
   await rename(path.join(f.root, "uploads"), path.join(f.root, "unavailable-uploads"));
   const moved = path.join(f.root, "moved");
   await rename(output, moved);
-  const setting = path.join(f.directory, compactStyleFinderSetting);
-  await writeFile(setting, JSON.stringify({ directory: moved }));
-  assert.deepEqual(await f.catalog.search(query), originalList);
-  assert.deepEqual((await f.catalog.detail("stylefinder-wash")).style, originalWash);
+  const storage=createLookbookStorage({directory:f.directory});
+  const catalog=createStyleFinderAudition({readSharedCompact:storage.readSharedCompact});
+  await storage.configure({directory:moved,looksDirectory:"",copyLocal:false});
+  assert.deepEqual((await catalog.search(query)).styles.map(style=>style.id),originalList.styles.map(style=>style.id));
+  const wash=(await catalog.detail("stylefinder-wash")).style;
+  assert.equal(wash.name,originalWash.name);
+  assert.equal(wash.prompt,originalWash.prompt);
   const app = express();
-  registerStyleFinderCuratedImages(app, f.catalog);
-  registerStyleFinderAuditionRoutes(app, { directory: f.directory }, f.catalog);
+  registerStyleFinderAuditionRoutes(app, catalog);
   const server = app.listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const url of [curated[0].localUrl, originalWash.previewUrl]) {
+  const ink=(await catalog.detail("stylefinder-ink")).style;
+  for (const url of [ink.examples[0].url, wash.previewUrl]) {
     const image = await fetch(base + url);
     assert.equal(image.status, 200);
     assert.equal(image.headers.get("content-type"), "image/jpeg");
     assert.deepEqual(Buffer.from(await image.arrayBuffer()), jpeg);
   }
-  await writeFile(setting, JSON.stringify({ directory: updated }));
-  assert.equal((await f.catalog.search()).total, 3);
-  assert.equal((await f.catalog.detail("stylefinder-ink")).style.prompt, "New cinematic description");
-  await writeFile(setting, JSON.stringify({ directory: output }));
-  await assert.rejects(f.catalog.search(), /compact catalog is unavailable/);
+  await storage.configure({directory:updated,copyLocal:false});
+  assert.equal((await catalog.search()).total, 3);
+  assert.equal((await catalog.detail("stylefinder-ink")).style.prompt, "New cinematic description");
+  await storage.configure({directory:"",copyLocal:false});
+  await assert.rejects(catalog.search(), /Settings → Library Sources/);
+  assert.equal((await fetch(base+ink.examples[0].url)).status,404);
 });
 test("StyleFinder audition reads a local index, keeps identities distinct and materializable image routes, and preserves source files",async t=>{
   const f=await fixture(t),files=await readdir(f.source),page=await f.catalog.search({limit:1});
@@ -105,7 +116,7 @@ test("StyleFinder audition reads a local index, keeps identities distinct and ma
   await rename(f.source,`${f.source}-moved`);await assert.rejects(f.catalog.search(),/source folder is unavailable/);
 });
 test("StyleFinder audition routes handle missing indexes, detail and confined local images without replacing the online catalog",async t=>{
-  const f=await fixture(t),app=express();registerStyleFinderAuditionRoutes(app,{directory:f.directory});
+  const f=await fixture(t),app=express();registerStyleFinderAuditionRoutes(app,f.catalog);
   const server=app.listen(0,"127.0.0.1");await new Promise(resolve=>server.once("listening",resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base=`http://127.0.0.1:${server.address().port}`;
   assert.equal((await (await fetch(base+"/api/style-library/stylefinder")).json()).total,2);

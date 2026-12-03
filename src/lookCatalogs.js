@@ -19,12 +19,16 @@ export const builtinLibrarySources = {
   "shared-user-looks": { settings: "Shared User Looks", label: "User Looks" }
 };
 
-export function lookSourceOptions(showLocal = false, showFilmStills = false, customSources = [], names = {}, removed = []) {
-  const builtin = value => ({ value, label: names[value] || builtinLibrarySources[value].label });
-  return [{ value: "all", label: "All Sources" }, builtin("library"), builtin("stylefinder"), builtin("shared-user-looks"),
-    ...(showFilmStills ? [builtin("film-stills")] : []),
+export function lookSourceOptions(settings = {}, showLocal = settings.mode === "local") {
+  const { commercialUrl, directory, format, looksDirectory, filmStillsDirectory, sources = [], sourceNames = {}, removedSources = [] } = settings;
+  const builtin = value => ({ value, label: sourceNames[value] || builtinLibrarySources[value].label });
+  return [{ value: "all", label: "All Sources" },
+    ...(commercialUrl ? [builtin("library")] : []),
+    ...(directory && format === "compact" ? [builtin("stylefinder")] : []),
+    ...(looksDirectory ? [builtin("shared-user-looks")] : []),
+    ...(filmStillsDirectory ? [builtin("film-stills")] : []),
     ...(showLocal ? [{value:"local-looks",label:"Local Looks"}] : []),
-    ...customSources.map(source => ({value:`source:${source.id}`,label:source.name}))].filter(option=>!removed.includes(option.value));
+    ...sources.map(source => ({value:`source:${source.id}`,label:source.name}))].filter(option=>!removedSources.includes(option.value));
 }
 
 export function namedLookCollections(collections = []) {

@@ -38,7 +38,7 @@ export async function openFixture(page, options = {}) {
       if (path === "/api/ui-state") return json(request.method() === "PUT" ? { ok: true } : { state: options.uiState || {}, revision: 0, updatedAt: 0 });
       if (path === "/api/health") return json({ ok: true, version: "e2e", routes: { directorStyleTransfer: true, directorStyleTransferReferencePlan: 2, settings: true, lookStyleAnalysis: true, lookAnalysisSeparateGrade: true, createLook: true, lookStyleBoard: true, lookbookEditorial: true, exploreLookVariation: true, exploreArtDirection: true, storyboardShotList: true, projectCanvases: true, elevenLabsV4: true, nanoBanana21: true, seedanceDrafts: true, seedanceMultiProviderDrafts: true, seedanceDraftFinishResolution: true, seedanceDraftBatchDelivery: true, seedanceDraftPairedFilenames: true, seedanceVideoEditing: true, generationProgress: true, remoteVideoJobs: true, mediaThumbnail: true } });
       if (path === "/api/settings") return json({ version: "e2e", branch: "fixture", apiKeysFound: false, modelProviderPreferences: { seedance: "fal" }, ...options.settings });
-      if (path === "/api/style-library/storage") return json({directory:"",mode:"local",localCount:0});
+      if (path === "/api/style-library/storage") return json({directory:"C:/fixtures/catalog",format:"compact",commercialUrl:"https://styleref.io",looksDirectory:"",mode:"local",localCount:0});
       if (["/api/style-library/catalog", "/api/style-library/stylefinder"].includes(path)) {
         return json({ ready: true, indexed: 0, total: 0, categories: [], styles: [] });
       }

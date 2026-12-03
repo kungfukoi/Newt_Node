@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import { openFixture } from "./helpers.mjs";
 import { createStyleFinderAudition } from "../server/stylefinder-audition.js";
 import { indexStyleFinder } from "../scripts/indexStyleFinder.mjs";
+import { packStyleFinder } from "../scripts/packStyleFinder.mjs";
+import { createCompactStyleFinderReader } from "../server/stylefinder-compact.js";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -12,7 +14,7 @@ test("Curated StyleFinder stills and visual prompt agree in the tile, detail and
   try {
     let directory = process.env.NEWT_STYLEFINDER_OVERRIDES_DATA_DIR, uploadRoot;
     if (!directory) {
-      directory = path.join(root, "data"); uploadRoot = path.join(root, "uploads");
+      directory = path.join(root, "server", "data"); uploadRoot = path.join(root, "uploads");
       const source = path.join(root, "mirror");
       await mkdir(source, {recursive:true});
       await mkdir(directory, {recursive:true});
@@ -28,7 +30,10 @@ test("Curated StyleFinder stills and visual prompt agree in the tile, detail and
       await writeFile(path.join(directory,"stylefinder-overrides.json"), JSON.stringify({version:1,styles:{ink:{prompt:"Compose an intimate cinematic frame with layered architecture, restrained colour and soft natural light.",notes:"Four locally curated stills; sources retained.",tags:["Chiaroscuro","Warm-cool contrast","Characters"],examples}}}));
     } else uploadRoot=path.resolve(directory,"../../uploads");
     const manifest=JSON.parse(await readFile(path.join(directory,"stylefinder-overrides.json"),"utf8"));
-    const id=Object.keys(manifest.styles)[0],catalog=createStyleFinderAudition({directory}),style=(await catalog.detail(`stylefinder-${id}`)).style;
+    const packageFolder=path.join(root,"compact");
+    await packStyleFinder(path.resolve(directory,"../.."),packageFolder);
+    const readCompact=createCompactStyleFinderReader({shared:true});
+    const id=Object.keys(manifest.styles)[0],catalog=createStyleFinderAudition({readSharedCompact:()=>readCompact(packageFolder)}),style=(await catalog.detail(`stylefinder-${id}`)).style;
     const {errors,requests}=await openFixture(page,{fixture:{nodes:[],edges:[],groups:[],viewport:{x:0,y:0,scale:1}}});
     const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(data)});
     await page.route("**/api/style-library",route=>json(route,{revision:0,collections:[]}));
@@ -37,16 +42,11 @@ test("Curated StyleFinder stills and visual prompt agree in the tile, detail and
       try {
         const url=new URL(route.request().url()),target=url.pathname.split("/")[4];
         if(url.pathname.endsWith("stylefinder-image")) {
-          const {filename,mimeType}=await catalog.asset(url.searchParams.get("file"));
+          const {filename,mimeType}=await catalog.asset(url.searchParams.get("file"),url.searchParams.get("v")??undefined);
           return route.fulfill({contentType:mimeType,body:await readFile(filename)});
         }
         return json(route,target?await catalog.detail(target):await catalog.search(Object.fromEntries(url.searchParams)));
       } catch(error) { return json(route,{error:error.message},error.status||503); }
-    });
-    const files=new Map(Object.values(manifest.styles).flatMap(item=>item.examples).map(image=>[image.localUrl,path.join(uploadRoot,image.localUrl.slice(9))]));
-    await page.route("**/uploads/stylefinder-overrides/**",async route=>{
-      const file=files.get(new URL(route.request().url()).pathname);
-      return file?route.fulfill({contentType:"image/jpeg",body:await readFile(file)}):route.fulfill({status:404});
     });
     await page.getByRole("button",{name:"Looks",exact:true}).click();
     await page.getByRole("combobox",{name:"Looks source",exact:true}).click();

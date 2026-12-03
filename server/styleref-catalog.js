@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 
-const api = "https://styleref.io/api/v1";
 const imageOrigin = "https://piteahvrjstrlirkpoid.supabase.co";
 const prefix = "styleref-";
 // Curated out of browsing; retain detail access for existing saved Looks/workflows.
 const excludedCatalogSlugs = new Set(["9a2adtz6-cd8d77ee2f51"]); // Real Moments
 const fail = (message, status = 502, retryAfter = "") => { throw Object.assign(new Error(message), { status, retryAfter }); };
 const clean = (value, max = 12000) => typeof value === "string" ? value.trim().slice(0, max) : "";
+export function normalizeStyleRefSource(value) {
+  const url = typeof value === "string" ? value.trim() : "";
+  return /^https:\/\/styleref\.io(?:\/api\/v1)?\/?$/i.test(url) ? new URL(url).origin : "";
+}
 export function styleRefImageUrl(value) {
   try {
     if(typeof value!=="string"||value.includes("..")||value.includes("\\"))return "";
@@ -34,8 +37,13 @@ async function boundedBody(response, maximum) {
   for await (const chunk of response.body || []) { length+=chunk.length; if(length>maximum) { fail("The commercial catalog returned a file that is too large."); } chunks.push(chunk); }
   return Buffer.concat(chunks);
 }
-export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSharedCompact, cacheMs=300000 }={}) {
+export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSharedCompact, readSourceUrl=async()=>"", cacheMs=300000 }={}) {
   const cache=new Map(), pending=new Map();let retryUntil=0;
+  async function requireSourceUrl() {
+    const url=normalizeStyleRefSource(await readSourceUrl());
+    if(!url)fail("Set the Commercial catalog link in Settings → Library Sources.",404);
+    return url;
+  }
   async function request(url, { binary=false }={}) {
     if(Date.now()<retryUntil)fail("The commercial catalog is rate limited. Wait before refreshing.",429,String(Math.ceil((retryUntil-Date.now())/1000)));
     let response;
@@ -58,7 +66,8 @@ export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSha
     const work=action().then(value=>{if(cache.size>=60)cache.delete(cache.keys().next().value);cache.set(key,{value,until:Date.now()+cacheMs});return value;}).finally(()=>pending.delete(key));
     pending.set(key,work);return work;
   }
-  async function listing(q="",category="",refresh=false) {
+  async function listing(sourceUrl,q="",category="",refresh=false) {
+    const api=`${sourceUrl}/api/v1`;
     return cached(`list:${q}:${category}`,refresh,async()=>{
       const styles=[];let offset=0,truncated=false;
       while(offset<=200){
@@ -76,7 +85,8 @@ export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSha
   async function search({q="",category="",offset=0,limit=48,refresh=false,own=false}={}) {
     q=clean(q,300);category=clean(category,80);
     const sharedOnly=!own&&category==="Shared";
-    const [remoteResult,createdResult]=await Promise.allSettled([sharedOnly?Promise.resolve({all:{styles:[]},matched:{styles:[],truncated:false}}):(async()=>{const all=await listing("","",refresh);return {all,matched:category&&!all.styles.some(style=>style.category===category)?{styles:[],truncated:false}:q||category?await listing(q,category,refresh):all};})(),(async()=>{
+    const sourceUrl=normalizeStyleRefSource(await readSourceUrl());
+    const [remoteResult,createdResult]=await Promise.allSettled([sourceUrl&&!sharedOnly?(async()=>{const all=await listing(sourceUrl,"","",refresh);return {all,matched:category&&!all.styles.some(style=>style.category===category)?{styles:[],truncated:false}:q||category?await listing(sourceUrl,q,category,refresh):all};})():Promise.resolve({all:{styles:[]},matched:{styles:[],truncated:false}}),(async()=>{
       if(own||!createdStore)return {looks:[],shared:false};
       const state=await createdStore.state?.();return {looks:await createdStore.read(),shared:state?.mode==="shared"};
     })()]);
@@ -96,8 +106,8 @@ export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSha
     const warning=[remoteResult.status==="rejected"?`Online catalog unavailable: ${remoteResult.reason.message}`:"",createdResult.status==="rejected"?`Custom looks unavailable: ${createdResult.reason.message}`:"",compactError?`Shared catalog unavailable: ${compactError.message}`:""].filter(Boolean).join(" ");
     const styles=[...local,...matched.styles].slice(start,start+size);
     if(compact)styles.push(...compact.styles.slice(0,size-styles.length));
-    return {ready:true,source:"styleref",sourceLabel:"Commercial",sourceUrl:"https://styleref.io",attribution:"Commercial catalog",populating:false,truncated:matched.truncated,warning,
-      indexed:all.styles.length+created.length+(compact?.indexed??0),remoteCount:all.styles.length,localCount:created.length,sharedCount:(shared?created.length:0)+(compact?.indexed??0),total:local.length+matched.styles.length+(compact?.total??0),offset:start,limit:size,categories:[...new Set([...(own?[]:["Shared"]),...(sharedOnly?cache.get("list::")?.value.styles||[]:all.styles).concat(created).map(style=>style.category).filter(Boolean)])].sort(),styles};
+    return {ready:true,source:"styleref",sourceLabel:"Commercial",sourceUrl,attribution:"Commercial catalog",populating:false,truncated:matched.truncated,warning,
+      indexed:all.styles.length+created.length+(compact?.indexed??0),remoteCount:all.styles.length,localCount:created.length,sharedCount:(shared?created.length:0)+(compact?.indexed??0),total:local.length+matched.styles.length+(compact?.total??0),offset:start,limit:size,categories:[...new Set([...(own?[]:["Shared"]),...(sharedOnly&&sourceUrl?cache.get("list::")?.value.styles||[]:all.styles).concat(created).map(style=>style.category).filter(Boolean)])].sort(),styles};
   }
   async function detail(id) {
     if(!id?.startsWith(prefix)){
@@ -107,8 +117,10 @@ export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSha
       fail("This look is not available in the commercial catalog. Saved looks remain available in your personal catalogs.",404);
     }
     const slug=id.slice(prefix.length);if(!/^[a-z0-9-]{1,65}$/.test(slug))fail("Choose a valid commercial catalog look.",400);
+    const sourceUrl=await requireSourceUrl();
+    const api=`${sourceUrl}/api/v1`;
     return cached(`detail:${slug}`,false,async()=>{
-      const all=await listing();let card=all.styles.find(style=>style.id===id);
+      const all=await listing(sourceUrl);let card=all.styles.find(style=>style.id===id);
       // A saved public look may no longer appear in the first 225 gallery entries.
       const {buffer}=await request(`${api}/styles/${slug}?format=json`);let data;try{data=JSON.parse(buffer);}catch{fail("The commercial catalog returned invalid look details.");}
       if(!data||typeof data.name!=="string"||!data.sections||typeof data.sections!=="object")fail("The commercial catalog returned incomplete look details.");
@@ -123,6 +135,7 @@ export function createStyleRefCatalog({ fetchImpl=fetch, createdStore, searchSha
   }
   async function asset(value) {
     const url=styleRefImageUrl(value);if(!url)fail("Choose a valid commercial catalog catalog image.",400);
+    await requireSourceUrl();
     // Only fixed, public StyleRef image storage is reachable; redirects and arbitrary hosts are rejected.
     return request(url,{binary:true});
   }

@@ -39,9 +39,7 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
   const [selectedLooks,setSelectedLooks]=React.useState(()=>new Map());
   const [sharedCatalogRevision,setSharedCatalogRevision]=React.useState(0);
   const [showLocalLooks,setShowLocalLooks]=React.useState(false);
-  const [customSources,setCustomSources]=React.useState([]);
-  const [sourceNames,setSourceNames]=React.useState({});
-  const [removedSources,setRemovedSources]=React.useState([]);
+  const [sourceSettings,setSourceSettings]=React.useState(null);
   const [removeError,setRemoveError]=React.useState("");
   const [catalog,setCatalog]=React.useState(null), [catalogLoading,setCatalogLoading]=React.useState(false), [catalogFailure,setCatalogFailure]=React.useState(null);
   const [query,setQuery]=React.useState(""), [category,setCategory]=React.useState(""), [scope,setScope]=React.useState("stylefinder");
@@ -83,10 +81,8 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
   const canCreateCollection=Boolean(library && library.collections.length<100);
   React.useEffect(()=>setDeletingCatalog(""),[scope,browseCollectionId]);
   const sharedUserLooks=scope==="shared-user-looks";
-  const [showFilmStills,setShowFilmStills]=React.useState(false);
   const allLooks=scope==="all";
   const includeLocalInAll=allLooks&&showLocalLooks;
-  const includeFilmStillsInAll=allLooks&&showFilmStills;
   const catalogRefresh=sharedCatalogRevision;
   const isCustomSource=scope.startsWith("source:");
   const isSourceCatalog=scope==="library"||scope==="stylefinder"||sharedUserLooks||allLooks||scope==="local-looks"||scope==="film-stills"||isCustomSource;
@@ -101,7 +97,7 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
     : scope==="saved" ? allSavedCatalogLooks(library?.collections)
     : scope==="starred" ? (starredCollection?.styles||[]) : (browseCollection?.styles||[]);
   const browserValue=scope==="collection" ? `collection:${browseCollectionId}` : scope;
-  const sourceOptions=lookSourceOptions(showLocalLooks,showFilmStills,customSources,sourceNames,removedSources);
+  const sourceOptions=lookSourceOptions(sourceSettings??{},showLocalLooks);
   const firstSource=sourceOptions.some(option=>option.value==="stylefinder")?"stylefinder":"all";
   const libraryOptions=lookLibraryOptions(library?.collections);
   const browserOptions=isSourceCatalog?sourceOptions:libraryOptions;
@@ -135,7 +131,7 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
     if(!offset&&source==="shared-user-looks")setCatalog(current=>current&&{...current,viewKey:null,warning:""});
     try {
       const value=source==="all"
-        ? await styleLibraryApi.allCatalogs({query:search,category:filter,refresh,offsets,includeLocal:includeLocalInAll,includeFilmStills:includeFilmStillsInAll,customSources,sourceNames,removedSources})
+        ? await styleLibraryApi.allCatalogs({query:search,category:filter,refresh,offsets,includeLocal:includeLocalInAll,sourceSettings})
         : await styleLibraryApi.catalog({query:search,category:filter,offset,refresh,source});
       if(version!==request.current)return;
       if(offset&&source==="shared-user-looks"&&value.looksDirectory!==directory){
@@ -164,35 +160,29 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
       });
     }
     catch(e) { if(version===request.current)setCatalogFailure({viewKey,message:e.message}); } finally { if(version===request.current)setCatalogLoading(false); }
-  },[query,category,scope,includeLocalInAll,includeFilmStillsInAll,customSources,sourceNames,removedSources]);
+  },[query,category,scope,includeLocalInAll,sourceSettings]);
   React.useEffect(()=>{loadLibrary();},[]);
   React.useEffect(()=>{
     let version=0;
     const apply=value=>{
+      setSourceSettings(value);
       setShowLocalLooks(value.mode==="local");
-      setShowFilmStills(Boolean(value.filmStillsDirectory));
-      const sources=value.sources??[];
-      setCustomSources(sources);
-      setSourceNames(value.sourceNames??{});
-      const removed=value.removedSources??[];
-      setRemovedSources(removed);
-      const sourceAvailable=source=>!removed.includes(source)&&(source==="film-stills" ? Boolean(value.filmStillsDirectory)
-        : !source.startsWith("source:")||sources.some(entry=>`source:${entry.id}`===source));
-      const fallback=removed.includes("stylefinder")?"all":"stylefinder";
-      setScope(current=>sourceAvailable(current)?current:fallback);
-      setLastSource(current=>sourceAvailable(current)?current:fallback);
+      const sources=new Set(lookSourceOptions(value).map(option=>option.value));
+      const fallback=sources.has("stylefinder")?"stylefinder":"all";
+      setScope(current=>sources.has(current)||["saved","starred","collection"].includes(current)?current:fallback);
+      setLastSource(current=>sources.has(current)?current:fallback);
     };
     const update=event=>{
       const current=++version;
       if(event?.detail)apply(event.detail);
-      else styleLibraryApi.storage().then(value=>{if(current===version)apply(value);}).catch(()=>{});
+      else styleLibraryApi.storage().then(value=>{if(current===version)apply(value);}).catch(()=>{if(current===version)apply({});});
     };
     update();
     window.addEventListener("newtnode:lookbook-storage-updated",update);
     return()=>{version++;window.removeEventListener("newtnode:lookbook-storage-updated",update);};
   },[]);
   React.useEffect(()=>{setSelectedLooks(new Map());setRemoveError("");},[scope,query,category,browseCollectionId,catalog?.looksDirectory]);
-  React.useEffect(()=>{if(!active||!isSourceCatalog)return;const timer=setTimeout(()=>loadCatalog(),250);return()=>{clearTimeout(timer);request.current++;};},[active,isSourceCatalog,loadCatalog,catalogRefresh]);
+  React.useEffect(()=>{if(!active||!isSourceCatalog||!sourceSettings)return;const timer=setTimeout(()=>loadCatalog(),250);return()=>{clearTimeout(timer);request.current++;};},[active,isSourceCatalog,sourceSettings,loadCatalog,catalogRefresh]);
   React.useEffect(()=>{
     if(!isSourceCatalog || catalogLoading || catalogError || catalog?.viewKey!==catalogViewKey) return;
     const offset=catalog.styles.length;

@@ -74,10 +74,9 @@ export const styleLibraryApi = {
     if (!Array.isArray(data.styles)) throw new Error("Restart NewtNode to activate the look catalog.");
     return data;
   },
-  async allCatalogs({query,category,refresh,includeLocal=false,includeFilmStills=false,customSources=[],sourceNames={},removedSources=[],offsets}) {
-    offsets ??= {library:0,stylefinder:0,"shared-user-looks":0,"local-looks":0,"film-stills":0,
-      ...Object.fromEntries(customSources.map(source=>[`source:${source.id}`,0]))};
-    const labels=Object.fromEntries(lookSourceOptions(includeLocal,includeFilmStills,customSources,sourceNames,removedSources).map(option=>[option.value,option.label]));
+  async allCatalogs({query,category,refresh,includeLocal=false,sourceSettings,offsets}) {
+    const labels=Object.fromEntries(lookSourceOptions(sourceSettings??{},includeLocal).filter(option=>option.value!=="all").map(option=>[option.value,option.label]));
+    offsets ??= Object.fromEntries(Object.keys(labels).map(source=>[source,0]));
     const sources=Object.entries(offsets).filter(([source])=>Object.hasOwn(labels,source));
     const results=await Promise.allSettled(sources.map(([source,offset])=>this.catalog({query,category,refresh,source,offset})));
     const nextOffsets={},styles=[],categories=new Set(),warnings=[];

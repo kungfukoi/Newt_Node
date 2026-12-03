@@ -10,7 +10,7 @@ import { registerLookAnalysisRoutes } from "./look-analysis.js";
 import { registerCustomLookRoutes } from "./custom-looks.js";
 import { createLookbookStorage,registerLookbookStorageRoutes,removeOriginalLookImage } from "./lookbook-storage.js";
 import { registerStyleRefCatalogRoutes } from "./styleref-catalog.js";
-import { createStyleFinderAudition, registerStyleFinderAuditionRoutes, registerStyleFinderCuratedImages } from "./stylefinder-audition.js";
+import { createStyleFinderAudition, registerStyleFinderAuditionRoutes } from "./stylefinder-audition.js";
 import { createVectorLayerNamer } from "./vector-layer-names.js";
 import { ideogramVectorCost, ideogramVectorRates } from "../src/ideogramVector.js";
 import { createCameraCoverageService, registerCameraCoverageRoutes } from "./camera-coverage.js";
@@ -891,12 +891,10 @@ process.on("message", (message) => {
 app.use("/api", (_req, res, next) => sessionClosing ? res.status(503).json({ error: "NewtNode is shutting down." }) : next());
 app.use(["/uploads", "/outputs", "/workflow-assets"], secureVectorAssetResponse);
 const styleFinderAudition = createStyleFinderAudition({
-  directory: dataDir,
   readSharedCompact: () => createdLookStore.readSharedCompact(),
   readCreatedLooks: () => createdLookStore.read(),
   readSharedLooks: () => createdLookStore.readSharedLooks(),
 });
-registerStyleFinderCuratedImages(app, styleFinderAudition);
 app.use("/uploads", express.static(uploadsDir));
 app.use("/outputs", express.static(outputsDir));
 app.get(/^\/external-outputs\/([^/]+)\/(.+)$/, async (req, res) => {
@@ -1135,8 +1133,8 @@ registerLookbookStorageRoutes(app,createdLookStore);
 registerLookAnalysisRoutes(app, { directory: path.join(dataDir, "look-analyses"), analyze: runMediaDescriptionLlm, recordHistory: appendHistory, estimateCost: estimateTextProcessingCost,
   readAsset: async url => { const { filePath, fileName } = await resolveLocalAssetPathFromUrl(url); const info = await stat(filePath); if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error("Look examples must be at most 16 MB."); return { buffer: await readFile(filePath), fileName }; }
 });
-registerStyleRefCatalogRoutes(app, { createdStore: createdLookStore, searchSharedCompact: styleFinderAudition.searchShared });
-registerStyleFinderAuditionRoutes(app, { directory: dataDir }, styleFinderAudition);
+registerStyleRefCatalogRoutes(app, { createdStore: createdLookStore, searchSharedCompact: styleFinderAudition.searchShared, readSourceUrl: createdLookStore.readCommercialUrl });
+registerStyleFinderAuditionRoutes(app, styleFinderAudition);
 registerVectorLookRoutes(app, {
   directory: path.join(dataDir, "vector-looks"), assetDirectory: path.join(uploadsDir, "vector-looks"), assetUrl: "/uploads/vector-looks",
   readAsset: async url => { const { filePath } = await resolveCoverageAsset(url); if ((await stat(filePath)).size > 10 * 1024 * 1024) throw httpError(400, "Look references must be at most 10 MB."); return readFile(filePath); }
@@ -1441,6 +1439,7 @@ function buildHealthPayload() {
       openAiImage26: true,
       stylefinderAudition: true,
       stylefinderCompact: true,
+      librarySourcesRequired: true,
       lookbookSharedCompact: true,
       createLook: true,
       lookStyleBoard: true,
@@ -22880,8 +22879,6 @@ function localPublicPathFromUrl(value) {
 }
 
 async function resolveLocalAssetPath(publicPath) {
-  const curated = await styleFinderAudition.curatedAsset(publicPath);
-  if (curated) return {filePath:curated.filename,fileName:path.basename(publicPath)};
   if(String(publicPath||"").startsWith("/uploads/shared-looks/"))await createdLookStore.ensureAsset(publicPath);
   const sharedAlias=await createdLookStore.assetAlias(publicPath);
   if(sharedAlias)return {filePath:await createdLookStore.ensureAsset(sharedAlias),fileName:path.basename(publicPath)};

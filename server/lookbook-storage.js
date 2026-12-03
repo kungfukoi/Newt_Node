@@ -9,6 +9,7 @@ import { createLibrarySources, registerLibrarySourceRoutes } from "./library-sou
 import { selectStyleFinderPage } from "./stylefinder-catalog.js";
 import { normalizeLibraryStyle } from "../src/styleLibrary.js";
 import { builtinLibrarySources } from "../src/lookCatalogs.js";
+import { normalizeStyleRefSource } from "./styleref-catalog.js";
 import { filmStillFilters } from "./film-still-filters.js";
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -73,13 +74,17 @@ export function createLookbookStorage({directory,cacheDirectory,readAsset,remove
   }
   async function readSharedCompact(){
     const setting=await config();
-    return setting.format==="compact"?openCompact(setting.directory):null;
+    return setting.format==="compact"&&!setting.removedSources?.includes("stylefinder")?openCompact(setting.directory):null;
   }
   async function readFilmStills(){
-    const {filmStillsDirectory}=await config();
-    if(!filmStillsDirectory)return null;
+    const {filmStillsDirectory,removedSources}=await config();
+    if(!filmStillsDirectory||removedSources?.includes("film-stills"))return null;
     try{return await readFilmCatalog(filmStillsDirectory);}
     catch{fail("Film Stills could not be opened. Check that its folder is mounted and contains a valid catalog.json.",503);}
+  }
+  async function readCommercialUrl(){
+    const {commercialUrl,removedSources}=await config();
+    return removedSources?.includes("library")?"":normalizeStyleRefSource(commercialUrl);
   }
   async function record(folder,id){
     const filename=path.join(folder,id,"look.json"),info=await stat(filename);
@@ -211,7 +216,7 @@ export function createLookbookStorage({directory,cacheDirectory,readAsset,remove
     if(!source)fail("This library source is no longer configured.",404);
     return librarySources.open(source,refresh);
   }
-  async function state(){const setting=await config(),looksDirectory=looksRoot(setting);return {directory:setting.directory,looksDirectory,filmStillsDirectory:setting.filmStillsDirectory??"",sources:setting.sources??[],sourceNames:setting.sourceNames??{},removedSources:setting.removedSources??[],mode:looksDirectory?"shared":"local",localCount:(await local.read()).length,...(setting.format==="compact"?{format:setting.format}:{})};}
+  async function state(){const setting=await config(),looksDirectory=looksRoot(setting);return {directory:setting.directory,looksDirectory,filmStillsDirectory:setting.filmStillsDirectory??"",commercialUrl:normalizeStyleRefSource(setting.commercialUrl),sources:setting.sources??[],sourceNames:setting.sourceNames??{},removedSources:setting.removedSources??[],mode:looksDirectory?"shared":"local",localCount:(await local.read()).length,...(setting.format==="compact"?{format:setting.format}:{})};}
   function configure(body={}){return serial(async()=>{
     const previous=await config();
     const root=await resolveFolder(body.directory,previous.directory);
@@ -219,6 +224,9 @@ export function createLookbookStorage({directory,cacheDirectory,readAsset,remove
       :root&&await openCompact(root,{optional:body.looksDirectory===undefined});
     const looksDirectory=body.looksDirectory===undefined?previous.looksDirectory:await resolveFolder(body.looksDirectory,looksRoot(previous));
     const filmStillsDirectory=await resolveFolder(body.filmStillsDirectory??previous.filmStillsDirectory??"",previous.filmStillsDirectory);
+    const commercialInput=body.commercialUrl===undefined?previous.commercialUrl??"":body.commercialUrl;
+    const commercialUrl=normalizeStyleRefSource(commercialInput);
+    if(typeof commercialInput!=="string"||(commercialInput.trim()&&!commercialUrl))fail("Enter the HTTPS catalog link for the Commercial source.");
     if(filmStillsDirectory&&filmStillsDirectory!==previous.filmStillsDirectory){
       try{await readFilmCatalog(filmStillsDirectory);}
       catch{fail("Choose a Film Stills folder containing a valid compact catalog.json.",503);}
@@ -243,7 +251,7 @@ export function createLookbookStorage({directory,cacheDirectory,readAsset,remove
       if(copies.length||(location.root!==looksRoot(previous)&&(looksDirectory!==undefined||!compact)))await checkWritable(location.root);
       for(const look of copies)await sharedAdd(location,look);
     }
-    await mkdir(directory,{recursive:true});const temporary=`${configPath}.${randomUUID()}.tmp`;await writeFile(temporary,JSON.stringify({version:1,directory:root,looksDirectory,sources,sourceNames,removedSources:[...new Set(removedSources)],...(filmStillsDirectory?{filmStillsDirectory}:{}),...(compact?{format:"compact"}:{})}),{mode:0o600});await rename(temporary,configPath);
+    await mkdir(directory,{recursive:true});const temporary=`${configPath}.${randomUUID()}.tmp`;await writeFile(temporary,JSON.stringify({version:1,directory:root,looksDirectory,sources,sourceNames,removedSources:[...new Set(removedSources)],...(filmStillsDirectory?{filmStillsDirectory}:{}),...(commercialUrl?{commercialUrl}:{}),...(compact?{format:"compact"}:{})}),{mode:0o600});await rename(temporary,configPath);
     librarySources.prune(sources);
     return state();
   });}
@@ -298,7 +306,7 @@ export function createLookbookStorage({directory,cacheDirectory,readAsset,remove
     }
     return {id,removed};
   });}
-  return {read,add,get,ensureAsset,assetAlias,state,configure,retireLocalCopies,remove,purgeSharedLook,readSharedCompact,readFilmStills,readSharedLooks,searchLocalLooks,readSource};
+  return {read,add,get,ensureAsset,assetAlias,state,configure,retireLocalCopies,remove,purgeSharedLook,readSharedCompact,readFilmStills,readCommercialUrl,readSharedLooks,searchLocalLooks,readSource};
 }
 export function registerLookbookStorageRoutes(app,store){
   registerLibrarySourceRoutes(app,store.readSource);

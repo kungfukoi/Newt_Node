@@ -134,10 +134,11 @@ try {
   assert.equal(health.routes.lookbookStyleRef, true);
   assert.equal(health.routes.stylefinderAudition,true);
   assert.equal(health.routes.stylefinderCompact,true);
+  assert.equal(health.routes.librarySourcesRequired,true);
   assert.equal(health.routes.lookbookSharedCompact,true);
   const missingStyleFinder=await fetch(`${api}/api/style-library/stylefinder`);
   assert.equal(missingStyleFinder.status,503);
-  assert.match((await missingStyleFinder.json()).error,/local catalog is unavailable/);
+  assert.match((await missingStyleFinder.json()).error,/Settings → Library Sources/);
   const compactFolder = path.join(sandbox, "Shared catalog");
   const compactImage = await readFile(path.join(sandbox, "outputs", "panel.png"));
   const compactBlob = createHash("sha256").update(compactImage).digest("hex") + ".png";
@@ -150,6 +151,10 @@ try {
     version: 1, styles: [compactLook], categories: ["Illustration"], assets: { [curatedUrl]: compactBlob },
     details: { [compactLook.id]: { ...compactLook, prompt: "Detailed ink description" } }
   }));
+  await writeFile(path.join(sandbox, "server", "data", "stylefinder-compact-source.json"), JSON.stringify({directory:compactFolder}));
+  const legacyOnly = await fetch(`${api}/api/style-library/stylefinder?own=1`);
+  assert.equal(legacyOnly.status, 503);
+  assert.equal((await (await request("/api/style-library/catalog?own=1")).json()).remoteCount, 0);
   const sharedLooksFolder = path.join(sandbox, "Shared Looks");
   await mkdir(sharedLooksFolder);
   const sharedSetting = await fetch(api + "/api/style-library/storage", {
@@ -168,6 +173,16 @@ try {
   const sharedImage = sharedDetail.style.examples[0];
   assert.equal(sharedImage.localUrl, undefined);
   assert.deepEqual(Buffer.from(await (await request(sharedImage.url)).arrayBuffer()), compactImage);
+  await fetch(api + "/api/style-library/storage", {
+    method:"PUT",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({directory:compactFolder,removedSources:["stylefinder"],copyLocal:false}),
+  }).then(response=>assert.equal(response.status,200));
+  assert.equal((await fetch(`${api}/api/style-library/stylefinder?own=1`)).status,503);
+  assert.equal((await fetch(api+sharedImage.url)).status,404);
+  await fetch(api + "/api/style-library/storage", {
+    method:"PUT",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({directory:compactFolder,removedSources:[],copyLocal:false}),
+  }).then(response=>assert.equal(response.status,200));
   assert.equal((await (await request("/api/style-library/catalog?category=Shared&offset=1")).json()).styles.length, 0);
   const lookPrompt = "Fine ink contours soften into translucent watercolor washes with warm paper grain and muted ochre accents.";
   const createdLook = { id: "look-00000000-0000-4000-8000-000000000001", name: "Created ink", prompt: lookPrompt, tags: [],

@@ -5,6 +5,7 @@ import { createStyleRefCatalog, registerStyleRefCatalogRoutes, styleRefImageUrl,
 import { normalizeLibraryStyle, libraryStyleSnapshot } from "../src/styleLibrary.js";
 const host="https://piteahvrjstrlirkpoid.supabase.co/storage/v1/object/public/images/public/";
 const prompt="Apply translucent watercolor washes, fine broken ink contours, warm paper grain, muted ochre and sage accents, soft light and gently feathered edges.";
+const readSourceUrl=async()=>"https://styleref.io";
 const card=(index)=>({slug:`style-${index}`,name:`Watercolor ${index}`,category:index%2?"Illustration":"Fine art",author:"@artist",tags:["paper","watercolor"],palette:["#f4f0e6","#55524e"],heroImage:`${host}example-${index}_thumb.webp`});
 function fixture(options={}) {
   const calls=[],cards=Array.from({length:30},(_,index)=>card(index));
@@ -19,8 +20,25 @@ function fixture(options={}) {
     if(url.searchParams.get("format")==="json")return Response.json({name:"Watercolor 0",description:"Warm ink and wash",sections:{colors:{}},referenceImages:[{url:`${host}example-0.webp`,kind:"source"},{url:`${host}example-1.webp`,kind:"sample"}]});
     return new Response(`[YOUR SUBJECT/SCENE PROMPT HERE].\n\n${prompt}`,{headers:{"Content-Type":"text/markdown"}});
   };
-  return {calls,fetchImpl,catalog:createStyleRefCatalog({fetchImpl,...options})};
+  return {calls,fetchImpl,catalog:createStyleRefCatalog({fetchImpl,readSourceUrl,...options})};
 }
+test("StyleRef serves catalog data only while its Library Sources URL is configured",async()=>{
+  let url="";
+  const f=fixture({readSourceUrl:async()=>url});
+  assert.equal((await f.catalog.search()).total,0);
+  await assert.rejects(f.catalog.detail("styleref-style-0"),error=>error.status===404);
+  await assert.rejects(f.catalog.asset(host+"example.webp"),error=>error.status===404);
+  assert.equal(f.calls.length,0);
+  url="https://styleref.io";
+  assert.equal((await f.catalog.search()).total,30);
+  assert.equal((await f.catalog.detail("styleref-style-0")).style.name,"Watercolor 0");
+  const reads=f.calls.length;
+  url="";
+  assert.equal((await f.catalog.search()).total,0);
+  await assert.rejects(f.catalog.detail("styleref-style-0"),error=>error.status===404);
+  await assert.rejects(f.catalog.asset(host+"example.webp"),error=>error.status===404);
+  assert.equal(f.calls.length,reads);
+});
 test("StyleRef forwards search/category, coalesces and caches paginated reads, and merges created looks",async()=>{
   const f=fixture({createdStore:{read:async()=>[{id:"look-local",name:"Watercolor local",category:"Various",tags:[],prompt:"warm paper",examples:[{localUrl:"/uploads/a.png"}]}]}});
   const [first,second]=await Promise.all([f.catalog.search({limit:10}),f.catalog.search({limit:10})]);
@@ -46,7 +64,7 @@ test("Shared category filters the configured shared store with search and pagina
 
 test("Real Moments is excluded before catalog counts and pagination, while saved detail access remains available",async()=>{
   const slug="9a2adtz6-cd8d77ee2f51",hidden={...card(0),slug,name:"Real Moments"};
-  const catalog=createStyleRefCatalog({fetchImpl:async value=>{
+  const catalog=createStyleRefCatalog({readSourceUrl,fetchImpl:async value=>{
     const url=new URL(value);
     if(url.pathname.endsWith("/styles"))return Response.json({styles:url.searchParams.get("query")?[hidden]:[hidden,card(1)],hasMore:false});
     if(url.searchParams.get("format")==="json")return Response.json({name:hidden.name,sections:{},referenceImages:[]});
@@ -74,13 +92,13 @@ test("StyleRef image proxy rejects arbitrary hosts, traversal, signed queries an
   const f=fixture();
   for(const url of ["http://127.0.0.1/private",host+"../private.webp",host+"a.svg",host+"a.webp?token=secret","https://example.com/a.webp",host+"a.webp#fragment"]){assert.equal(styleRefImageUrl(url),"");await assert.rejects(f.catalog.asset(url));}
   assert.equal(f.calls.length,0);assert.equal((await f.catalog.asset(host+"example.webp")).type,"image/webp");
-  const bad=createStyleRefCatalog({fetchImpl:async()=>new Response("<html>",{headers:{"Content-Type":"text/html"}})});
+  const bad=createStyleRefCatalog({readSourceUrl,fetchImpl:async()=>new Response("<html>",{headers:{"Content-Type":"text/html"}})});
   await assert.rejects(bad.asset(host+"example.webp"),/supported image/);
 });
 
 test("Shared custom looks remain browsable during an online outage and unavailable shared storage is reported beside online looks",async()=>{
   const local={id:"look-test",name:"Shared ink",category:"Illustration",tags:[],prompt:"Warm paper",examples:[]};
-  const offline=createStyleRefCatalog({createdStore:{read:async()=>[local],get:async()=>local},fetchImpl:async()=>{throw Error("offline");}});
+  const offline=createStyleRefCatalog({readSourceUrl,createdStore:{read:async()=>[local],get:async()=>local},fetchImpl:async()=>{throw Error("offline");}});
   const result=await offline.search();assert.equal(result.styles[0].name,"Shared ink");assert.match(result.warning,/Online catalog unavailable/);assert.equal((await offline.detail(local.id)).style,local);
   const f=fixture({createdStore:{read:async()=>{throw Error("Shared folder unavailable");}}});
   const online=await f.catalog.search();assert.equal(online.remoteCount,30);assert.equal(online.localCount,0);assert.match(online.warning,/Shared folder unavailable/);
@@ -100,12 +118,12 @@ test("Commercial Shared can browse either folder when the other is unavailable",
   assert.match(catalogPage.warning,/Custom looks unavailable/);
 });
 test("429 sets a retry window without retrying or silently using the legacy catalog",async()=>{
-  let calls=0;const catalog=createStyleRefCatalog({fetchImpl:async()=>{calls++;return new Response("limited",{status:429,headers:{"Retry-After":"60"}});},legacyCatalog:{search:()=>{throw Error("must not fall back");}}});
+  let calls=0;const catalog=createStyleRefCatalog({readSourceUrl,fetchImpl:async()=>{calls++;return new Response("limited",{status:429,headers:{"Retry-After":"60"}});},legacyCatalog:{search:()=>{throw Error("must not fall back");}}});
   await assert.rejects(catalog.search(),error=>error.status===429&&error.retryAfter==="60");
   await assert.rejects(catalog.search(),error=>error.status===429);assert.equal(calls,1);
 });
 test("StyleRef routes use the online source and serve bounded raster images",async t=>{
-  const f=fixture(),app=express();registerStyleRefCatalogRoutes(app,{fetchImpl:f.fetchImpl});
+  const f=fixture(),app=express();registerStyleRefCatalogRoutes(app,{fetchImpl:f.fetchImpl,readSourceUrl});
   const server=app.listen(0,"127.0.0.1");await new Promise(resolve=>server.once("listening",resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base=`http://127.0.0.1:${server.address().port}`;
   const response=await fetch(base+"/api/style-library/catalog");const data=await response.json();assert.equal(data.source,"styleref");

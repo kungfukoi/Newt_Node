@@ -8,13 +8,14 @@ export default function LookbookStorageSettings(){
   const [state,setState]=React.useState(null),[directory,setDirectory]=React.useState(""),[copyLocal,setCopyLocal]=React.useState(true);
   const [looksDirectory,setLooksDirectory]=React.useState("");
   const [filmStillsDirectory,setFilmStillsDirectory]=React.useState("");
+  const [commercialUrl,setCommercialUrl]=React.useState("");
   const [sources,setSources]=React.useState([]);
   const [sourceNames,setSourceNames]=React.useState({});
   const [removedSources,setRemovedSources]=React.useState([]);
   const [rename,setRename]=React.useState(null);
   const [busy,setBusy]=React.useState(false),[error,setError]=React.useState(""),[notice,setNotice]=React.useState("");
   const operation=React.useRef(false);
-  function apply(value){setState(value);setDirectory(value.directory);setLooksDirectory(value.looksDirectory??value.directory);setFilmStillsDirectory(value.filmStillsDirectory??"");setSources(value.sources??[]);setSourceNames(value.sourceNames??{});setRemovedSources(value.removedSources??[]);setRename(null);}
+  function apply(value){setState(value);setDirectory(value.directory);setLooksDirectory(value.looksDirectory??value.directory);setFilmStillsDirectory(value.filmStillsDirectory??"");setCommercialUrl(value.commercialUrl??"");setSources(value.sources??[]);setSourceNames(value.sourceNames??{});setRemovedSources(value.removedSources??[]);setRename(null);}
   React.useEffect(()=>{let active=true;styleLibraryApi.storage().then(value=>{
     if(!active)return;
     apply(value);
@@ -26,7 +27,7 @@ export default function LookbookStorageSettings(){
   async function save(){await run(async()=>{
     const names=rename&&!rename.custom?{...sourceNames,[rename.id]:rename.name}:sourceNames;
     const entries=rename?.custom?sources.map(source=>source.id===rename.id?{...source,name:rename.name}:source):sources;
-    const value=await styleLibraryApi.saveStorage({directory,looksDirectory,filmStillsDirectory,copyLocal:copyLocal&&!removedSources.includes("shared-user-looks"),sources:entries,sourceNames:names,removedSources});
+    const value=await styleLibraryApi.saveStorage({directory,looksDirectory,filmStillsDirectory,commercialUrl,copyLocal:copyLocal&&!removedSources.includes("shared-user-looks"),sources:entries,sourceNames:names,removedSources});
     if((Object.keys(names).length&&!value.sourceNames)||(removedSources.length&&!value.removedSources))throw Error("Restart NewtNode to save source names and removals.");
     apply(value);
     setNotice("Library sources saved.");
@@ -58,16 +59,16 @@ export default function LookbookStorageSettings(){
         ["stylefinder",directory,setDirectory],
         ["film-stills",filmStillsDirectory,setFilmStillsDirectory],
         ["shared-user-looks",looksDirectory,setLooksDirectory],
-        ["library","https://styleref.io"]
+        ["library",commercialUrl,setCommercialUrl]
       ].filter(([id])=>!removedSources.includes(id)).map(([id,value,setPath])=>{
         const name=sourceNames[id]||builtinLibrarySources[id].settings;
         const pathDisabled=disabled||(id==="film-stills"&&typeof state?.filmStillsDirectory!=="string");
         return <div className="lookbook-source-row" key={id}>
           {nameControl(id,name)}
-          {setPath ? <>
+          {id==="library" ? <input aria-label={name} type="url" placeholder="StyleRef URL" value={value} disabled={disabled} onChange={event=>setPath(event.target.value)}/> : <>
             <input aria-label={name} placeholder={id==="shared-user-looks"?"Local storage":"Folder path"} value={value} disabled={pathDisabled} onChange={event=>setPath(event.target.value)}/>
             <button type="button" className="lookbook-icon-button" title="Browse" aria-label={`Browse ${name}`} disabled={pathDisabled} onClick={()=>browse(`Choose ${name} folder`,value,setPath)}><FolderOpen size={14}/></button>
-          </> : <a href={value} target="_blank" rel="noreferrer">styleref.io</a>}
+          </>}
           <button type="button" className="lookbook-icon-button" title="Remove" aria-label={`Remove ${name}`} disabled={disabled} onClick={()=>setRemovedSources(current=>[...current,id])}>×</button>
         </div>;
       })}

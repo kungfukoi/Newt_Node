@@ -2,7 +2,6 @@ import path from "node:path";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { selectStyleFinderPage } from "./stylefinder-catalog.js";
 
-export const compactStyleFinderSetting = "stylefinder-compact-source.json";
 export const curatedStyleFinderPath = /^\/uploads\/stylefinder-overrides\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*\.(?:jpe?g|png|webp)$/i;
 const mirrorImagePath = /^img\/.+\.(?:jpe?g|png|webp|html)$/i;
 const mimeTypes = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
@@ -90,7 +89,6 @@ export function openCompactStyleFinder(directory, manifest, { shared = false, im
       }
       return await findAsset(file) || fail("This image is not in the compact catalog.", 404);
     },
-    curatedAsset: findAsset,
   };
 }
 
@@ -113,24 +111,5 @@ export function createCompactStyleFinderReader(options) {
       catalog.catch(() => { if (cached?.catalog === catalog) cached = null; });
     }
     return cached.catalog;
-  };
-}
-
-export function createCompactStyleFinderSource(dataDirectory) {
-  const readCatalog = createCompactStyleFinderReader();
-  return async function readCompact() {
-    let settings;
-    try {
-      settings = await readFile(path.join(dataDirectory, compactStyleFinderSetting), "utf8");
-    } catch (error) {
-      if (error.code === "ENOENT") return null;
-      fail("Could not read the compact catalog folder setting.");
-    }
-    try {
-      const { directory } = JSON.parse(settings);
-      return await readCatalog(directory);
-    } catch {
-      fail("The compact catalog is unavailable. Check the folder in stylefinder-compact-source.json.");
-    }
   };
 }

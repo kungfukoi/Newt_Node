@@ -25,7 +25,7 @@ test("Film Stills groups color and mood filters and sends the selected filter wi
 
 test("User Looks uses the configured Shared User Looks folder",async({page})=>{
   const {errors,requests}=await openFixture(page,{fixture:{nodes:[],edges:[],groups:[],viewport:{x:0,y:0,scale:1}}});
-  let storage={directory:"",looksDirectory:"",mode:"local",localCount:0},catalogReads=0,category;
+  let storage={directory:"/catalog",format:"compact",looksDirectory:"",mode:"local",localCount:0},catalogReads=0,category;
   const json=(route,value)=>route.fulfill({contentType:"application/json",body:JSON.stringify(value)});
   const shared={id:"look-12345678-1234-1234-1234-123456789abc",name:"Shared Ink",sourceProvider:"Newt",category:"Illustration",examples:[{localUrl:"/outputs/e2e/shared-ink.png"}]};
   await page.route("**/api/style-library",route=>json(route,{revision:0,collections:[]}));
@@ -44,14 +44,15 @@ test("User Looks uses the configured Shared User Looks folder",async({page})=>{
   await page.route("**/api/style-library/shared-user-looks?**",list);
   await page.getByRole("button",{name:"Looks",exact:true}).click();
   await expect(page.getByRole("button",{name:"View StyleFinder Ink",exact:true})).toBeVisible();
-  await chooseLookbookSource(page,"User Looks");
-  await expect(page.getByLabel("Style previews",{exact:true})).toContainText("No styles match this view.");
+  await page.getByRole("combobox",{name:"Looks source",exact:true}).click();
+  await expect(page.getByRole("option",{name:"User Looks",exact:true})).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const before=catalogReads;
   await page.getByRole("button",{name:"Settings",exact:true}).click();await page.getByRole("button",{name:"Library Sources",exact:true}).click();
   const panel=page.getByRole("region",{name:"Lookbook storage",exact:true});
   await panel.getByLabel("Shared User Looks",{exact:true}).fill("/Volumes/Company/Newt_Shared_Looks");
   await panel.getByRole("button",{name:"Save sources",exact:true}).click();await expect(panel.getByRole("status")).toHaveText("Library sources saved.");
-  await page.getByRole("button",{name:"Looks",exact:true}).click();await expect(page.getByRole("button",{name:"View Shared Ink",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Looks",exact:true}).click();await chooseLookbookSource(page,"User Looks");await expect(page.getByRole("button",{name:"View Shared Ink",exact:true})).toBeVisible();
   await page.getByRole("combobox",{name:"Look category",exact:true}).click();
   await expect(page.getByRole("option",{name:"Photography",exact:true})).toBeVisible();
   await page.getByRole("option",{name:"Illustration",exact:true}).click();
@@ -71,7 +72,7 @@ test("Library Sources can swap a compact Lookbook between a Windows network path
   const looks=panel.getByLabel("Shared User Looks",{exact:true}),save=panel.getByRole("button",{name:"Save sources",exact:true});
   const uncPath="\\\\server\\Company\\Newt_Node_Lib";
   await field.fill(uncPath);await save.click();
-  await expect(panel.getByRole("status")).toHaveText("Library sources saved.");expect(last).toEqual({directory:uncPath,looksDirectory:"",filmStillsDirectory:"",copyLocal:true,sources:[],sourceNames:{},removedSources:[]});
+  await expect(panel.getByRole("status")).toHaveText("Library sources saved.");expect(last).toEqual({directory:uncPath,looksDirectory:"",filmStillsDirectory:"",commercialUrl:"",copyLocal:true,sources:[],sourceNames:{},removedSources:[]});
   fail=true;await field.fill("/Volumes/Company/Newt_Node_Lib");await save.click();await expect(panel.getByRole("alert")).toContainText("previous setting unchanged");expect(state.directory).toBe(uncPath);
   fail=false;await looks.fill("/Volumes/Company/Newt_Shared_Looks");await save.click();await expect(panel.getByRole("status")).toHaveText("Library sources saved.");expect(state.directory).toBe("/Volumes/Company/Newt_Node_Lib");
   await page.reload();await page.getByRole("button",{name:"Settings",exact:true}).click();
@@ -84,7 +85,10 @@ test("Renamed built-in sources and new folder and URL sources persist in Lookboo
   await openFixture(page,{fixture:{nodes:[],edges:[],groups:[],viewport:{x:0,y:0,scale:1}}});
   let state={directory:"",looksDirectory:"",filmStillsDirectory:"",mode:"local",localCount:0,sources:[],sourceNames:{}};
   await page.route("**/api/style-library/storage",route=>{
-    if(route.request().method()==="PUT")state={...state,...route.request().postDataJSON()};
+    if(route.request().method()==="PUT"){
+      const settings=route.request().postDataJSON();
+      state={...state,...settings,format:settings.directory?"compact":undefined,mode:settings.looksDirectory?"shared":"local"};
+    }
     return route.fulfill({json:state});
   });
   await page.route("**/api/style-library/sources/*?**",route=>{
@@ -96,7 +100,7 @@ test("Renamed built-in sources and new folder and URL sources persist in Lookboo
   await page.getByRole("button",{name:"User Preferences",exact:true}).click();
   await expect(page.getByLabel("Shared Looks Catalog",{exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"Library Sources",exact:true}).click();
-  await expect(page.getByRole("link",{name:"styleref.io",exact:true})).toHaveAttribute("href","https://styleref.io");
+  await expect(page.getByRole("textbox",{name:"Commercial",exact:true})).toHaveValue("");
   for(const [before,after] of [["Shared Looks Catalog","Reference Archive"],["Film Stills Catalog","Film Frames"],["Shared User Looks","Team Looks"],["Commercial","StyleRef"]]){
     await page.getByRole("button",{name:before,exact:true}).dblclick();
     const name=page.getByRole("textbox",{name:`Rename ${before}`,exact:true});
@@ -104,7 +108,10 @@ test("Renamed built-in sources and new folder and URL sources persist in Lookboo
     await name.press("Enter");
     await expect(page.getByRole("button",{name:after,exact:true})).toBeVisible();
   }
+  await page.getByLabel("Reference Archive",{exact:true}).fill("/Volumes/Studio/Archive");
   await page.getByLabel("Film Frames",{exact:true}).fill("/Volumes/Studio/Film");
+  await page.getByLabel("Team Looks",{exact:true}).fill("/Volumes/Studio/Looks");
+  await page.getByLabel("StyleRef",{exact:true}).fill("https://styleref.io");
   const add=page.getByRole("button",{name:"Create new source",exact:true});
   await add.click();
   await add.click();

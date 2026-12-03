@@ -8,7 +8,7 @@ async function setup(page){
   let library={revision:0,collections:[{id:"system-starred",name:"Starred",styles:[online]},{id:"saved",name:"Saved",styles:[custom,online]},{id:"empty",name:"Empty",styles:[]}]};
   const json=(route,value,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(value)});
   await page.route("**/api/style-library",route=>{if(route.request().method()==="PUT")library={...route.request().postDataJSON(),revision:library.revision+1};return json(route,library);});
-  await page.route("**/api/style-library/storage",route=>json(route,{directory:"C:/fixtures/Shared",mode:"shared",localCount:0}));
+  await page.route("**/api/style-library/storage",route=>json(route,{looksDirectory:"C:/fixtures/Shared",commercialUrl:"https://styleref.io",mode:"shared",localCount:0}));
   await page.route("**/api/style-library/catalog?**",route=>{const category=new URL(route.request().url()).searchParams.get("category"),styles=[...(deleted?[]:[custom]),online].filter(style=>!category||style.category===category);return json(route,{ready:true,remoteCount:1,localCount:deleted?0:1,total:styles.length,styles,categories:["Illustration","Photography"]});});
   await page.route("**/api/style-library/catalog/*",route=>{detailCalls++;return json(route,{style:route.request().url().endsWith(custom.id)?custom:{...online,examples:images}});});
   await page.route("**/api/style-library/created/*",route=>{deleteCalls++;if(failDelete)return json(route,{error:"Shared folder is unavailable"},503);deleted=true;return json(route,{id:custom.id,removed:true});});

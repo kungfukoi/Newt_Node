@@ -6,9 +6,10 @@ test("User Looks shows only shared-store looks, supports search, and reports una
   const {errors,requests}=await openFixture(page,{fixture:{nodes:[],edges:[],groups:[],viewport:{x:0,y:0,scale:1}}});
   let unavailable=false;
   const shared=["Shared Ink","Shared Wash"].map((name,index)=>({id:`look-${index}`,name,category:"Illustration",tags:[],prompt:"Paper texture",sourceProvider:"Newt",examples:[{localUrl:"/outputs/e2e/shared.png"}]}));
-  const catalog=createStyleRefCatalog({createdStore:{state:async()=>({mode:"shared"}),read:async()=>{if(unavailable)throw Object.assign(Error("Shared folder unavailable. Mount LucidLink."),{status:503});return shared;}},fetchImpl:async()=>Response.json({styles:[{slug:"online-ink",name:"Online Ink",category:"Illustration",tags:[]}],hasMore:false})});
+  const catalog=createStyleRefCatalog({readSourceUrl:async()=>"https://styleref.io",createdStore:{state:async()=>({mode:"shared"}),read:async()=>{if(unavailable)throw Object.assign(Error("Shared folder unavailable. Mount LucidLink."),{status:503});return shared;}},fetchImpl:async()=>Response.json({styles:[{slug:"online-ink",name:"Online Ink",category:"Illustration",tags:[]}],hasMore:false})});
   const json=(route,value,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(value)});
   await page.route("**/api/style-library",route=>json(route,{revision:0,collections:[]}));
+  await page.route("**/api/style-library/storage",route=>json(route,{mode:"shared",looksDirectory:"C:/Shared",commercialUrl:"https://styleref.io"}));
   await page.route("**/api/style-library/catalog?**",async route=>{
     try{return json(route,await catalog.search({own:true}));}
     catch(error){return json(route,{error:error.message},error.status||503);}
@@ -39,7 +40,7 @@ test("All Sources and All Saved each deduplicate their own looks",async({page})=
   const wash={id:"look-wash",name:"Wash",category:"Illustration",examples:[]};
   const pencil={id:"pencil",name:"Pencil",category:"Illustration",examples:[]};
   const reads=[];
-  await page.route("**/api/style-library/storage",route=>route.fulfill({json:{mode:"shared",looksDirectory:"C:/Shared"}}));
+  await page.route("**/api/style-library/storage",route=>route.fulfill({json:{mode:"shared",looksDirectory:"C:/Shared",directory:"C:/Catalog",format:"compact",commercialUrl:"https://styleref.io"}}));
   await page.route("**/api/style-library",route=>route.fulfill({json:{revision:0,collections:[
     {id:"cinema",name:"Cinema",styles:[{...ink,id:"saved-ink"},pencil]},
     {id:"starred",name:"Starred",styles:[{...ink,id:"starred-ink"}]},
