@@ -3,7 +3,26 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import sharp from "sharp";
 
-import { buildMediaAnalysisContent } from "../server/media-analysis-input.js";
+import { buildMediaAnalysisContent, textVideoAnalysisError } from "../server/media-analysis-input.js";
+
+test("Video policy errors report only provider evidence and the support request ID", () => {
+  const detail = { type: "content_policy_violation", msg: "Blocked by Google", loc: ["body"], input: { prompt: "private prompt" } };
+  const error = Object.assign(new Error("Unprocessable Entity"), { status: 422, body: { detail: [detail] } });
+  const format = () => textVideoAnalysisError(error, "google/gemini-3.1-pro-preview", "queued-id");
+  const blocked = format();
+  assert.equal(blocked.status, 422);
+  assert.equal(blocked.cause, error);
+  assert.match(blocked.message, /google\/gemini-3\.1-pro-preview via Fal/);
+  assert.match(blocked.message, /Blocked by Google/);
+  assert.match(blocked.message, /no moderation category/);
+  assert.match(blocked.message, /Fal request ID: queued-id/);
+  assert.doesNotMatch(blocked.message, /private prompt/);
+  detail.categories = ["model_moderated"];
+  error.requestId = "provider-id";
+  assert.match(format().message, /Reported categories: model_moderated\. Fal request ID: provider-id/);
+  detail.type = "input_value_error";
+  assert.equal(format(), error);
+});
 
 test("Inline examples retain distinct image bytes and high detail without resolving an absent URL", async () => {
   const content = await buildMediaAnalysisContent({ inputs: ["first", "second"].map(value => ({ label: value, detail: "high", asset: { buffer: Buffer.from(value), mimeType: "image/png" } })),

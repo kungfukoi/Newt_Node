@@ -395,6 +395,35 @@ test("unchanged heartbeats update memory but do not rewrite durable checkpoints"
   assert.doesNotMatch(snapshot, /private prompt|fingerprint/);
 });
 
+test("Atlas 504 stays unconfirmed until recovery verifies the original failed prediction", async t => {
+  const key = "atlas-test";
+  const model = "bytedance/seedance-2.5/reference-to-video";
+  let posts = 0;
+  const f = await fixture(t, { adapter: createSeedanceJobAdapter({ getKey: async () => key, fetchImpl: async (url, options) => {
+    if (options.method === "POST") {
+      posts++;
+      return new Response("Gateway timeout", { status: 504 });
+    }
+    const id = url.split("/").pop();
+    return new Response(JSON.stringify({ data: { id, model: id === "wrong-task" ? "another-model" : model,
+      status: "failed", error: "Upstream response timeout" } }));
+  } }) });
+  let service = await f.open();
+  await service.create("atlas-timeout", { ...spec, provider: "atlas", input: { model }, endpoint: model, credentialFingerprint: providerKeyFingerprint(key) });
+  await service.step("atlas-timeout");
+  assert.match(service.get("atlas-timeout").message, /HTTP 504/);
+  const action = { action: "attach", acknowledged: true, scope: remoteVideoScope(spec.body) };
+  await assert.rejects(service.recover("atlas-timeout", { ...action, requestId: "wrong-task" }), /mismatched/);
+  assert.equal(service.get("atlas-timeout").state, "uncertain");
+  await service.recover("atlas-timeout", { ...action, requestId: "correct-task" });
+  await service.close();
+  service = await f.open();
+  assert.equal(service.get("atlas-timeout").state, "failed");
+  assert.equal(service.get("atlas-timeout").requestId, "correct-task");
+  assert.match(service.get("atlas-timeout").message, /Upstream response timeout/);
+  assert.equal(posts, 1);
+});
+
 test("uncertain progress is attention, with allowlisted diagnostic causes", async (t) => {
   const f = await fixture(t, { adapter: async () => ({ submit: async () => {
     throw Object.assign(new Error("https://secret.example/?token=secret private prompt"), { cause: { code: "ECONNRESET" } });

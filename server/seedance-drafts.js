@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { seedanceDraftCompletionEndpoint, seedanceAtlasDraftCompletionEndpoint, seedanceDraftLifetimeMs, seedanceDraftCost, seedanceDraftProviderName, seedanceDraftPairStem, supportsSeedanceDraft, seedanceDraftFinishResolutions, seedanceDraftFinishLabel } from "../src/seedanceDraft.js";
+import { seedanceDraftCompletionEndpoint, seedanceAtlasDraftCompletionEndpoint, seedanceDraftLifetimeMs, seedanceDraftCost, seedanceDraftProviderName, seedanceDraftPairStem, usesSeedancePairName, supportsSeedanceDraft, seedanceDraftFinishResolutions, seedanceDraftFinishLabel } from "../src/seedanceDraft.js";
 import { kreaSeedanceEndpoint } from "../src/kreaSeedance.js";
 import { workflowContextPayload } from "../src/workflowContext.js";
 import { providerKeyFingerprint } from "./seedance-job-provider.js";
@@ -42,7 +42,7 @@ export function createSeedanceDraftStore({ directory, getKey, jobs, checkOutput 
     }
     return { receiptId: id, draftId, provider: record.provider || "fal", createdAt: record.createdAt, expiresAt: record.expiresAt, resolution: "480p" };
   }
-  function rememberOutput(id, fileName) {
+  function rememberOutput(id, fileName, fileNameTemplate) {
     if (deliveries.has(id)) return deliveries.get(id);
     const saving = (async () => {
       let record;
@@ -50,7 +50,7 @@ export function createSeedanceDraftStore({ directory, getKey, jobs, checkOutput 
       catch (error) { if (error.status === 404) return fileName; throw error; }
       if (record.exportFileName) return record.exportFileName;
       const target = file(id), temporary = `${target}.${randomUUID()}.tmp`;
-      await writeFile(temporary, JSON.stringify({ ...record, exportFileName: fileName }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ ...record, exportFileName: fileName, exportFileNameTemplate: fileNameTemplate }), { mode: 0o600 });
       await rename(temporary, target);
       return fileName;
     })().finally(() => deliveries.delete(id));
@@ -101,8 +101,16 @@ export function createSeedanceDraftStore({ directory, getKey, jobs, checkOutput 
       generationBatchIndex: request.generationBatchIndex || 1, generationBatchTotal: request.generationBatchTotal || 1,
       seedanceDraftOutput: false, seedanceFinishedFileName };
     if (body.outputTargetPath) {
-      body.outputTargetFileName = "$filename";
+      const draftTemplate = record.exportFileNameTemplate ?? original.body?.outputTargetFileName;
+      const reuseDraftName = usesSeedancePairName(body.outputTargetFileName) ||
+        (record.exportFileName && draftTemplate === body.outputTargetFileName);
       body.outputTargetSourceFileName = seedanceFinishedFileName;
+      if (reuseDraftName) {
+        body.outputTargetFileName = "$filename";
+      } else {
+        delete body.seedanceFinishedFileName;
+        delete settings.seedanceDraftDeliveryFileName;
+      }
     }
     const endpoint = {
       atlas: seedanceAtlasDraftCompletionEndpoint,

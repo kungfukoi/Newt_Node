@@ -9,7 +9,7 @@ import { registerPricingRoutes } from "../server/routes/pricing.js";
 import { parseKreaPricing, parseOpenAiPricing, validatePricingEntry, googlePricingTables } from "../server/pricing-sources.js";
 import { setPricingCatalog, pricingQuote, getPricingCatalog, currentOpenAiRates, recordedCostAmount } from "../src/pricingCatalog.js";
 import { estimateImageRunCost, estimateVideoRunCost } from "../src/generationPricing.js";
-const myNewtModelRates = {"gpt-5.6-terra":{input:2,cached:0.2,writes:2.5,output:12},"gpt-5.6-sol":{input:4,cached:0.4,writes:5,output:20},"gpt-6-astra":{input:10,cached:1,writes:12.5,output:50},"gpt-5.6-luna":{input:0.2,cached:0.02,writes:0.25,output:1.2}};
+const myNewtModelRates = {"gpt-6.2-astra":{input:8,cached:0.4,writes:10,output:40},"gpt-5.6-terra":{input:2,cached:0.2,writes:2.5,output:12},"gpt-5.6-sol":{input:4,cached:0.4,writes:5,output:20},"gpt-6-astra":{input:10,cached:1,writes:12.5,output:50},"gpt-5.6-luna":{input:0.2,cached:0.02,writes:0.25,output:1.2}};
 
 
 const kreaPath = "/generate/video/bytedance/seedance-2-5";
@@ -138,11 +138,20 @@ test("price validation rejects NaN, negatives, zero, huge swings, duplicate and 
 
 test("OpenAI parser uses Standard only, never Batch/Flex or malformed columns", () => {
   const parsed = parseOpenAiPricing(openai + "\n\n### Batch pricing data\n\n" + openai.slice(openai.indexOf("| Model")));
-  const astra = parsed.find((item) => item.id === "openai:gpt-6-astra");
-  assert.equal(astra.entry.points.find((point) => point.dimensions.context === "short" && point.dimensions.metric === "input").amount, 10);
+  const astra = parsed.find((item) => item.id === "openai:gpt-6.2-astra");
+  assert.equal(astra.entry.points.find((point) => point.dimensions.context === "short" && point.dimensions.metric === "input").amount, 8);
   assert.throws(() => parseOpenAiPricing(openai.replace("Standard pricing data", "Flex pricing data")));
   assert.throws(() => parseOpenAiPricing(openai.replace("Short context input", "Price")));
   assert.throws(() => parseOpenAiPricing("<html>Cloudflare error</html>"));
+});
+
+test("OpenAI Standard pricing reads Astra output and 30-minute cache writes from the current table", () => {
+  const columns = ["input", "output", "cached input", "30m write", "12h write"];
+  const headers = ["Model", ...["Short", "Long"].flatMap(context => columns.map(metric => `${context} context ${metric}`))];
+  const markdown = ["Prices per 1M tokens.", "", "### Standard pricing data", "",
+    headers.join(" | "), headers.map(() => "---").join(" | "), "gpt-6.2-astra | $8 | $40 | $0.40 | $10 | $20 | $16 | $60 | $0.80 | $20 | $40"].join("\n");
+  const { entry } = parseOpenAiPricing(markdown).find(item => item.id === "openai:gpt-6.2-astra");
+  assert.deepEqual(entry.points.map(point => point.amount), [8, 0.4, 10, 40, 16, 0.8, 20, 60]);
 });
 
 test("Google monitor extracts tables without executing page scripts or interpreting HTML as prices", () => {
@@ -155,7 +164,7 @@ test("refresh persists verified data, keeps secrets out of status, and updates e
   await service.refresh();
   const status = service.status();
   assert.equal(status.running, false);
-  assert.equal(status.sources.openai.applied, 5);
+  assert.equal(status.sources.openai.applied, 6);
   assert.equal(status.sources.krea.status, "partial");
   assert.ok(!JSON.stringify(status).includes("test-account-key"));
   assert.ok(!JSON.stringify(status).includes("falAccount"));

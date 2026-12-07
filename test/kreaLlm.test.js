@@ -6,8 +6,8 @@ import { buildKreaImageInput, kreaEndpointForModel } from "../src/kreaApi.js";
 import { modelProviderOptionState, normalizeModelProviderPreferences, providerSupportedModels } from "../src/modelProviderRouting.js";
 
 test("Krea Agent pins the selected creative model and constrains the reply to analysis", () => {
-  const body = buildKreaLlmInput({ prompt: "Plan three shots", systemPrompt: "Keep @Alice", model: "gpt-6-astra", responseMimeType: "application/json", attachments: [{ url: "https://example.com/alice.png" }] });
-  assert.equal(body.model, "openai/gpt-6-astra");
+  const body = buildKreaLlmInput({ prompt: "Plan three shots", systemPrompt: "Keep @Alice", model: "gpt-6.2-astra", responseMimeType: "application/json", attachments: [{ url: "https://example.com/alice.png" }] });
+  assert.equal(body.model, "openai/gpt-6.2-astra");
   assert.match(body.prompt, /Keep @Alice/);
   assert.match(body.prompt, /Return only valid JSON/);
   assert.match(body.prompt, /Do not generate images/);

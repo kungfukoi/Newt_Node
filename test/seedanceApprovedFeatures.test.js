@@ -73,11 +73,11 @@ for (const provider of ["fal", "atlas"]) test(`${provider} durable receipts dedu
   key = "other-account";
   await assert.rejects(store.complete(receipt.receiptId), /original (Fal|Atlas Cloud)/); assert.equal(submits, 0);
   key = "fake-original";
-  assert.deepEqual(await Promise.all([store.rememberOutput(receipt.receiptId, "Cartoon Subway_03_draft.mp4"),
+  assert.deepEqual(await Promise.all([store.rememberOutput(receipt.receiptId, "Cartoon Subway_03_draft.mp4", "Cartoon Subway_$index"),
     store.rememberOutput(receipt.receiptId, "another-name_draft.mp4")]), Array(2).fill("Cartoon Subway_03_draft.mp4"));
   store = createSeedanceDraftStore({ directory: path.join(scratch, "receipts"), jobs, getKey: () => key, now: () => now });
   const destination = { draftCompletionDestination: true, projectId: "project", nodeId: "video", previewFileName: "shot-03-draft.mp4",
-    outputTargetPath: "current-delivery", outputTargetFileName: "regular-output-template", outputTargetNodeId: "output", generationGroupId: "finish-batch", generationBatchIndex: 2, generationBatchTotal: 3 };
+    outputTargetPath: "current-delivery", outputTargetFileName: provider === "atlas" ? "LookingForwardToIT_LS" : "Cartoon Subway_$index", outputTargetNodeId: "output", generationGroupId: "finish-batch", generationBatchIndex: 2, generationBatchTotal: 3 };
   const [a,b] = await Promise.all([store.complete(receipt.receiptId, destination), store.complete(receipt.receiptId)]);
   assert.equal(a.runId, b.runId);
   await jobs.step(a.runId);
@@ -86,8 +86,8 @@ for (const provider of ["fal", "atlas"]) test(`${provider} durable receipts dedu
   assert.equal(calls[0].provider, provider);
   assert.equal(calls[0].body.outputTargetPath, "current-delivery");
   const target = await previewOutputTargetAsset(calls[0].body, "video", ".mp4", { rootDir: scratch });
-  assert.equal(target.fileName, "Cartoon Subway_03.mp4");
-  assert.equal(calls[0].body.seedanceFinishedFileName, "Cartoon Subway_03.mp4");
+  assert.equal(target.fileName, provider === "atlas" ? "LookingForwardToIT_LS.mp4" : "Cartoon Subway_03.mp4");
+  assert.equal(calls[0].body.seedanceFinishedFileName, provider === "atlas" ? undefined : "Cartoon Subway_03.mp4");
   assert.equal(calls[0].body.generationGroupId, "finish-batch");
   assert.equal(calls[0].body.generationBatchIndex, 2);
   assert.equal(calls[0].settings.seedanceDraftPreviewFileName, "Cartoon Subway_03_draft.mp4");

@@ -53,12 +53,21 @@ export function seedanceDraftPairStem(fileName) {
   return seedanceDraftFileStem(fileName).replace(/_draft$/i, "");
 }
 
+export function usesSeedancePairName(template) {
+  const value = String(template || "").trim();
+  return !value || value === "$node_$date_$time" || value === "$filename";
+}
+
 export function seedanceDraftDeliveryContext(item, items = [], fileNameTemplate = "") {
   if (item?.seedanceDraft) return { seedanceDraftOutput: true };
   if (!item?.seedanceDraftSource) return {};
   const draft = items?.find(result => result?.seedanceDraft?.receiptId === item.seedanceDraftSource);
   const pairedFileName = item.seedanceDraftDeliveryFileName || (draft?.seedanceDraftExportFileName
     ? seedanceDraftPairStem(draft.seedanceDraftExportFileName) + ".mp4" : "");
+  if (!usesSeedancePairName(fileNameTemplate)) {
+    const sourceFileName = pairedFileName || item.seedanceDraftPreviewFileName || draft?.fileName;
+    return sourceFileName ? { outputTargetSourceFileName: sourceFileName } : {};
+  }
   if (pairedFileName) return { outputTargetFileName: "$filename", outputTargetSourceFileName: pairedFileName, seedanceFinishedFileName: pairedFileName };
   const previewFileName = item.seedanceDraftPreviewFileName || draft?.fileName;
   if (!previewFileName) return {};

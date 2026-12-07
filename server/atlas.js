@@ -52,7 +52,7 @@ export function createAtlasClient({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   onProgress = () => {}
 } = {}) {
-  async function request(path, key, options = {}, predictionId = "") {
+  async function request(path, key, options = {}, predictionId = "", submittedModel = "") {
     if (!String(key || "").trim()) throw fail(400, "Add and enable an Atlas Cloud API key in Settings first.");
     try {
       const response = await fetchImpl(`${apiBase}/${path}`, {
@@ -74,7 +74,12 @@ export function createAtlasClient({
       const prediction = data?.data || data;
       const terminalPrediction = predictionId && prediction?.id === predictionId &&
         ["failed", "canceled", "cancelled", "timeout"].includes(String(prediction.status || "").toLowerCase());
-      if (errorStatus && !terminalPrediction) throw fail(errorStatus, atlasError(data, errorStatus), { retryable: transientStatus(errorStatus) });
+      // A gateway timeout can still carry the prediction created by this POST.
+      // Only a prediction envelope can be polled; request_id traces the HTTP call.
+      const submittedPrediction = errorStatus === 504 && submittedModel && data?.data?.model === submittedModel &&
+        typeof prediction.id === "string" && /^[a-zA-Z0-9_-]{8,180}$/.test(prediction.id) &&
+        typeof prediction.status === "string" && Boolean(prediction.status.trim());
+      if (errorStatus && !terminalPrediction && !submittedPrediction) throw fail(errorStatus, atlasError(data, errorStatus), { retryable: transientStatus(errorStatus) });
       return data;
     } catch (error) {
       if (error.status) throw error;
@@ -164,7 +169,7 @@ export function createAtlasClient({
     upload, generate,
     submitVideo: (input, key) => request("generateVideo", key, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input)
-    }),
+    }, "", input.model),
     pollVideo: (requestId, key) => request(`prediction/${encodeURIComponent(requestId)}`, key, {}, requestId)
   };
 }

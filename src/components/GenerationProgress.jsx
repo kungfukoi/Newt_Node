@@ -24,9 +24,8 @@ export function GenerationProgress({ scope = "", nodeId, nodeStatus = "" }) {
   const elapsed = formatGenerationElapsed(liveGenerationElapsed(progress, clock));
   const percent = progress.determinate ? Math.round(progress.percent || 0) : null;
   const percentDetail = percent === null ? "" : `${progress.estimated ? "Est. " : ""}${percent}%`;
-  const providerDetail = progress.provider
-    ? `${providerName(progress.provider)} ${progress.providerStatus || (progress.phase === "queued" ? "waiting" : "live")}`
-    : "";
+  const providerStatus = progress.providerStatus || (progress.phase === "queued" ? "waiting" : active && progress.status !== "attention" ? "live" : "");
+  const providerDetail = progress.provider ? [providerName(progress.provider), providerStatus].filter(Boolean).join(" ") : "";
   const heartbeatDetail = providerContactLabel(progress.lastContactAt);
   const detail = [providerDetail, heartbeatDetail, percentDetail, batchDetail, queueDetail, elapsed].filter(Boolean).join("  ");
   const healthLabel = progress.health === "stalled"

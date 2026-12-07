@@ -18,7 +18,7 @@ test("Create Look requests short visual-only descriptions and catalog tags, cach
       stylePrompt: "Fine, irregular ink contours with broken edges, transparent overlapping washes, soft textured shadows and visible paper grain.",
       tags: ["Techniques", "unsupported"],visualStyle:{medium:"Fine ink with transparent washes",lighting:"Soft shadows",texture:"Visible paper grain",shape:"Broken edges",depth:"Spare depth cues",mood:"Quiet and tactile"},
       palette:[{name:"warm paper",hex:"#e8ddc0"}]
-    } : analysisResponse), model: "gpt-6-astra", provider: "Atlas Cloud", endpoint: "/v1/chat/completions" };
+    } : analysisResponse), model: "gpt-6.2-astra", provider: "Atlas Cloud", endpoint: "/v1/chat/completions" };
   } });
   const body = { ...f.body, purpose: "create-look", categories: ["Techniques"] };
   const saved = await describe(body); assert.deepEqual(saved.tags, ["Techniques"]);
@@ -40,7 +40,7 @@ async function fixture(t, override = {}) {
   const image = await sharp({ create: { width: 21, height: 39, channels: 3, background: "red" } }).png().toBuffer();
   const calls = [], history = [];
   const dependencies = { directory, readAsset: async () => ({ buffer: image }),
-    analyze: async options => { calls.push(options); return { text: JSON.stringify(analysisResponse), model: "gpt-6-astra", provider: "OpenAI", endpoint: "gpt-6-astra", usages: [{ input_tokens: 10, output_tokens: 20 }] }; },
+    analyze: async options => { calls.push(options); return { text: JSON.stringify(analysisResponse), model: "gpt-6.2-astra", provider: "OpenAI", endpoint: "gpt-6.2-astra", usages: [{ input_tokens: 10, output_tokens: 20 }] }; },
     recordHistory: async item => history.push(item), estimateCost: options => ({ pricingStatus: "unpriced", model: options.model }), ...override };
   return { directory, dependencies, describe: createLookAnalyzer(dependencies), calls, history, body: { name: "Ink", observations: "An ink portrait of a woman", examples: ["/uploads/a.png", "/uploads/b.png"] } };
 }
@@ -49,7 +49,7 @@ test("Astra receives every whole image, evidence boundaries and style-only instr
   const first = await f.describe(f.body);
   assert.equal(first.cached, false); assert.equal(first.stylePrompt, stylePrompt);
   assert.equal(first.signatureFeature, signatureFeature); assert.equal(first.anchorReference, 2); assert.equal(first.referenceCount, 2);
-  assert.equal(f.calls[0].openAiModel, "gpt-6-astra"); assert.equal(f.calls[0].falModel, "openai/gpt-6-astra");
+  assert.equal(f.calls[0].openAiModel, "gpt-6.2-astra"); assert.equal(f.calls[0].falModel, "openai/gpt-6.2-astra");
   assert.equal(f.calls[0].reasoningEffort, "high"); assert.equal(f.calls[0].inputs.length, 2);
   assert.equal((await sharp(f.calls[0].inputs[0].asset.buffer).metadata()).height, 39);
   assert.match(f.calls[0].prompt, /ink portrait/);
@@ -58,8 +58,8 @@ test("Astra receives every whole image, evidence boundaries and style-only instr
   assert.match(f.calls[0].systemPrompt, /stock emulations, LUTs, grading recipes and filters/);
   assert.match(f.calls[0].systemPrompt, /Never carry over.*blocking, fixed framing/);
   assert.doesNotMatch(lookAnalysisInstructions,/Begin by preserving/);assert.match(lookAnalysisInstructions,/Begin directly with the distinctive medium/);
-  assert.equal(f.history.length, 1); assert.equal(f.history[0].modelName, "gpt-6-astra");
-  assert.equal(f.history[0].cost.model, "gpt-6-astra");
+  assert.equal(f.history.length, 1); assert.equal(f.history[0].modelName, "gpt-6.2-astra");
+  assert.equal(f.history[0].cost.model, "gpt-6.2-astra");
   const reloaded = createLookAnalyzer({ ...f.dependencies, analyze: () => { throw new Error("must not bill again"); } });
   assert.equal((await reloaded(f.body)).cached, true);
   assert.equal((await reloaded({ ...f.body, examples: [...f.body.examples].reverse() })).cached, true);
@@ -94,7 +94,7 @@ test("Invalid input cannot reach a paid analysis, malformed responses record fai
   const f = await fixture(t);
   for (const examples of [[], ["https://example.com/a.png"], ["/uploads/../secret"], ["/uploads/a.png?secret"]]) await assert.rejects(f.describe({ ...f.body, examples }));
   assert.equal(f.calls.length, 0);
-  const broken = createLookAnalyzer({ ...f.dependencies, analyze: async () => ({ text: '{"subject":"a woman"}', provider: "OpenAI", model: "gpt-6-astra" }) });
+  const broken = createLookAnalyzer({ ...f.dependencies, analyze: async () => ({ text: '{"subject":"a woman"}', provider: "OpenAI", model: "gpt-6.2-astra" }) });
   await assert.rejects(broken(f.body), /incomplete planning data/);
   assert.equal(f.history.length, 1); assert.ok(f.history[0].error); assert.equal(f.history[0].text, "");
 });

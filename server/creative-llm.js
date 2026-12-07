@@ -8,8 +8,7 @@ import { explorePlanSchema, normalizeExplorePlan } from "../src/explore.js";
 import { filmDirectorApproachOptions } from "../src/filmDirectorApproaches.js";
 import { lookStyleSections } from "../src/createLookStyle.js";
 
-export const creativeOpenAiModel = "gpt-6-astra";
-export const creativeFalModel = `openai/${creativeOpenAiModel}`;
+export { defaultOpenAiTextModel as creativeOpenAiModel, defaultFalTextModel as creativeFalModel } from "../src/textModelDefaults.js";
 export const defaultAtlasTextFallbackModel = "deepseek-ai/deepseek-v3.2";
 
 const text = { type: "string" };
@@ -107,7 +106,7 @@ export function openAiLlmBody({ model, prompt, systemPrompt, input = prompt, rea
   const schema = creativeSchemas[route];
   return {
     model, instructions: systemPrompt, input,
-    reasoning: { effort: model === creativeOpenAiModel && ["none", "minimal"].includes(reasoningEffort) ? "low" : reasoningEffort },
+    reasoning: { effort: /^(?:openai\/)?gpt-6(?:\.2)?-astra$/.test(model) && ["none", "minimal"].includes(reasoningEffort) ? "low" : reasoningEffort },
     ...(schema ? { max_output_tokens: creativeOutputBudget(route), store: false } : {}),
     ...(responseMimeType === "application/json" ? { text: { format: schema
       ? { type: "json_schema", name: route.replaceAll("-", "_"), strict: true, schema }

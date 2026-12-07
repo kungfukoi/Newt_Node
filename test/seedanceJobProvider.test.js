@@ -158,6 +158,16 @@ test("Atlas submits once, tracks its original prediction, and retrieves complete
   assert.equal(calls[0].headers.Authorization, `Bearer ${key}`);
 });
 
+test("Atlas preserves a matching prediction in a 504 submission response, never its HTTP trace ID", async () => {
+  const spec = atlasSpec();
+  const reply = { status: 504, body: { code: 504, request_id: "gateway-trace", data: { id: "provider-task", model: spec.endpoint, status: "failed" } } };
+  assert.equal((await (await adapter([reply])(spec)).submit()).requestId, "provider-task");
+  for (const data of [null, { ...reply.body.data, model: "other" }, { model: spec.endpoint, id: "provider-task" }]) {
+    const client = await adapter([{ ...reply, body: { ...reply.body, data } }])(spec);
+    await assert.rejects(client.submit(), error => error.status === 504 && !error.confirmedFailure);
+  }
+});
+
 test("Atlas distinguishes provider rejection from unknown acceptance without retrying POST", async () => {
   for (const [response, confirmed] of [
     [{ body: { code: 422, message: "Invalid input" } }, true],

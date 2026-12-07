@@ -67,14 +67,22 @@ export function parseOpenAiPricing(markdown) {
   const heading = tokens.findIndex((token) => token.type === "heading" && token.text === "Standard pricing data");
   if (heading < 0 || !/Prices per 1M tokens\./.test(markdown.slice(0, markdown.indexOf("### Standard pricing data")))) throw new Error("OpenAI Standard pricing table unavailable.");
   const table = tokens[heading + 1]?.type === "table" ? tokens[heading + 1] : tokens.slice(heading + 1).find((token) => token.type !== "space");
-  const headers = ["Model", ...["Short", "Long"].flatMap((context) => ["input", "cached input", "cache writes", "output"].map((metric) => `${context} context ${metric}`))];
-  if (table?.type !== "table" || JSON.stringify(table.header.map((cell) => cell.text)) !== JSON.stringify(headers)) throw new Error("OpenAI pricing columns changed; review required.");
-  const results = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-astra"].map((model) => {
+  const contexts = ["short", "long"];
+  const legacyColumns = ["input", "cached input", "cache writes", "output"];
+  const currentColumns = ["input", "output", "cached input", "30m write", "12h write"];
+  const headers = table?.type === "table" ? table.header.map(cell => cell.text) : [];
+  const columns = [currentColumns, legacyColumns].find(layout => {
+    const expected = ["Model", ...["Short", "Long"].flatMap(context => layout.map(metric => `${context} context ${metric}`))];
+    return expected.length === headers.length && expected.every((header, index) => header === headers[index]);
+  });
+  if (!columns) throw new Error("OpenAI pricing columns changed; review required.");
+  const metrics = { input: "input", cached: "cached input", writes: columns === currentColumns ? "30m write" : "cache writes", output: "output" };
+  const results = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-astra", "gpt-6.2-astra"].map((model) => {
     const rows = table.rows.filter((row) => row[0].text === model);
     const result = { id: `openai:${model}`, label: model, source: OPENAI_PRICING_URL };
     if (rows.length !== 1) return { ...result, issue: "Model missing from Standard price table." };
-    const points = ["short", "long"].flatMap((context, index) => ["input", "cached", "writes", "output"].map((metric, column) =>
-      ({ dimensions: { context, metric }, amount: money(rows[0][1 + index * 4 + column].text) })));
+    const points = contexts.flatMap((context, index) => Object.entries(metrics).map(([metric, column]) =>
+      ({ dimensions: { context, metric }, amount: money(rows[0][1 + index * columns.length + columns.indexOf(column)].text) })));
     return { ...result, entry: { currency: "USD", unit: "million tokens", source: OPENAI_PRICING_URL, points } };
   });
   const voiceRows = tokens.filter((token) => token.type === "table").flatMap((table) => table.rows).filter((row) => row[0]?.text === "gpt-transcribe");

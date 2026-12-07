@@ -153,7 +153,8 @@ test("Run Output exports only the HD take selected on a batch-generated Video Mo
   }));
   const finished = drafts.map((draft, index) => ({
     type: "video", url: `/outputs/e2e/hd-${index + 1}.mp4`, fileName: `hd-${index + 1}.mp4`,
-    seedanceDraftSource: draft.seedanceDraft.receiptId
+    seedanceDraftSource: draft.seedanceDraft.receiptId,
+    seedanceDraftDeliveryFileName: `old-take-${index + 1}.mp4`
   }));
   const fixture = {
     nodes: [
@@ -180,14 +181,18 @@ test("Run Output exports only the HD take selected on a batch-generated Video Mo
     await expect(output.getByText(`Saved CartoonSubway_2k_0${index}.mp4`)).toBeVisible();
   }
   expect(saves.map(save => save.sourceUrl)).toEqual(finished.map(item => item.url));
+  expect(saves.every(save => !save.seedanceFinishedFileName)).toBe(true);
   expect(saves.map(save => save.outputTargetFileName)).toEqual(Array(2).fill("CartoonSubway_2k_$index"));
   expect(requests.filter(request => request.path === "/api/node/generate-video")).toHaveLength(0);
   expect(errors).toEqual([]);
 });
 
-for (const provider of ["fal", "krea"]) test(`${provider} editing sends the explicit task and restores saved duration and framing`, async ({ page }) => {
-  const { errors } = await setup(page, provider, true);
+for (const provider of ["fal", "atlas", "krea"]) test(`${provider} editing sends the explicit task and restores saved duration and framing`, async ({ page }) => {
+  const { errors } = await setup(page, provider);
   const video = card(page);
+  const task = video.getByLabel("Seedance task");
+  await expect(task).toHaveValue("reference");
+  await task.selectOption("edit");
   await expect(video.getByLabel("Seedance duration")).toHaveValue("source-video");
   await expect(video.getByLabel("Seedance aspect ratio")).toHaveValue("source-video");
   let submitted;

@@ -12,6 +12,25 @@ const atlasAnalysisProfiles = Object.freeze([
   { maximumDimension: 256, quality: 35 }
 ]);
 
+export function textVideoAnalysisError(error, model, queuedRequestId) {
+  const details = error?.body?.detail;
+  if (!Array.isArray(details)) return error;
+  const violations = details.filter(detail => detail?.type === "content_policy_violation");
+  if (!violations.length) return error;
+
+  const messages = [...new Set(violations.map(detail => detail.msg).filter(message => typeof message === "string" && message.trim()))];
+  const categories = [...new Set(violations.flatMap(detail => Array.isArray(detail.categories) ? detail.categories : [])
+    .filter(category => typeof category === "string" && category.trim()))];
+  const requestId = error.requestId || error.body.request_id || queuedRequestId;
+  const message = [
+    `Video analysis (${model} via Fal) stopped at the provider’s content check.`,
+    ...messages,
+    categories.length ? `Reported categories: ${categories.join(", ")}.` : "The provider supplied no moderation category.",
+    requestId ? `Fal request ID: ${requestId}` : ""
+  ].filter(Boolean).join(" ");
+  return Object.assign(new Error(message, { cause: error }), { status: error.status || 422, requestId });
+}
+
 export async function buildMediaAnalysisContent({
   inputs = [],
   mediaType = "image",

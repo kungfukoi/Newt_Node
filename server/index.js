@@ -148,7 +148,7 @@ import { validateProviderKey } from "./provider-key-validation.js";
 import { atlasError, createAtlasClient } from "./atlas.js";
 import { atlasLlmBillingUsage, createAtlasLlmRequest } from "./atlas-llm-request.js";
 import { createAtlasMedia } from "./atlas-media.js";
-import { buildMediaAnalysisContent } from "./media-analysis-input.js";
+import { buildMediaAnalysisContent, textVideoAnalysisError } from "./media-analysis-input.js";
 import { normalizeCharacterWardrobeRequest } from "./character-wardrobe.js";
 import { saveGeneratedVideoWithFallback } from "./video-save-fallback.js";
 import { verifyVideoOutputDestination } from "./video-output-preflight.js";
@@ -690,7 +690,7 @@ const falUtilityImageTimeoutMs = Math.max(30000, Number(process.env.FAL_UTILITY_
 const mediaPersistenceConcurrency = clampInteger(process.env.NEWTNODE_MEDIA_PERSISTENCE_CONCURRENCY, 1, 6, 2);
 const klingReferenceMaximumBytes = 9.5 * 1024 * 1024;
 const imageGenerationConcurrency = clampInteger(process.env.NEWTNODE_IMAGE_GENERATION_CONCURRENCY, 1, 6, 3);
-const openAiTextModel = process.env.OPENAI_TEXT_MODEL || "gpt-5.6-luna";
+const openAiTextModel = process.env.OPENAI_TEXT_MODEL || creativeOpenAiModel;
 let openAiTextApiKey = process.env.OPENAI_API_KEY || "";
 const textLlmProvider = String(process.env.TEXT_LLM_PROVIDER || "fal").toLowerCase();
 const falTextModel = process.env.FAL_TEXT_MODEL || defaultFalTextModel;
@@ -703,11 +703,11 @@ let runtimeUserPreferences = defaultUserPreferences;
 let skillDirectorFalModel = skillDirectorFalModelOverride || initialDirectorProcessingModels.falModel || creativeFalModel;
 let skillDirectorVisionFalModel = skillDirectorVisionFalModelOverride || skillDirectorFalModel;
 let skillDirectorOpenAiModel = skillDirectorOpenAiModelOverride || initialDirectorProcessingModels.openAiModel || creativeOpenAiModel;
-const klingDirectorPromptFalModel = process.env.KLING_DIRECTOR_PROMPT_MODEL || "openai/gpt-5.6-luna";
+const klingDirectorPromptFalModel = process.env.KLING_DIRECTOR_PROMPT_MODEL || creativeFalModel;
 const storyboardTextModel = process.env.STORYBOARD_TEXT_MODEL || falTextModel;
 const storyboardVisionTextModel = process.env.STORYBOARD_VISION_TEXT_MODEL || process.env.STORYBOARD_QC_FAL_MODEL || storyboardTextModel;
 const storyboardFalModel = process.env.STORYBOARD_FAL_MODEL || storyboardTextModel;
-const storyboardOpenAiModel = process.env.STORYBOARD_OPENAI_MODEL || "gpt-5.6-sol";
+const storyboardOpenAiModel = process.env.STORYBOARD_OPENAI_MODEL || creativeOpenAiModel;
 const storyboardVisionFalModel = process.env.STORYBOARD_VISION_FAL_MODEL || storyboardVisionTextModel;
 const storyboardVisionOpenAiModel = process.env.STORYBOARD_VISION_OPENAI_MODEL || storyboardOpenAiModel;
 const falVisionTextModel = process.env.FAL_VISION_TEXT_MODEL || falTextModel;
@@ -1548,6 +1548,7 @@ function buildHealthPayload() {
     skillDirectorVisionFalModel,
     skillDirectorOpenAiModel,
     directorProcessingModel: runtimeUserPreferences.directorProcessingModel,
+    textAgentModel: textAgentModelIds(runtimeUserPreferences.textAgentModel).openAiModel,
     storyboardVisionTextModel,
     falVisionTextModel,
     falVideoTextModel,
@@ -3794,7 +3795,7 @@ app.post("/api/node/save-output", async (req, res) => {
     }
     const { target, outputStats, thumbnail } = savedOutput;
     const draftReceipt = mediaType === "video" && req.body.seedanceDraftOutput === true ? req.body.seedanceDraftReceiptId : "";
-    const draftFileName = draftReceipt ? await seedanceDrafts.rememberOutput(draftReceipt, target.fileName) : "";
+    const draftFileName = draftReceipt ? await seedanceDrafts.rememberOutput(draftReceipt, target.fileName, req.body.outputTargetFileName) : "";
     res.json({
       output: {
         localUrl: target.publicPath,
@@ -7597,7 +7598,7 @@ async function finalizeSeedanceVideo(job, checkpoint = async () => {}) {
     ...(storage.fallback ? { storageFallback: true } : {}),
     ...(settings.seedanceDraftSource ? { seedanceDraftSource: settings.seedanceDraftSource,
       seedanceDraftResolution: settings.resolution, seedanceDraftPreviewFileName: settings.seedanceDraftPreviewFileName,
-      seedanceDraftDeliveryFileName: settings.seedanceDraftDeliveryFileName, seedanceDraftOutputNodeId: body.outputTargetNodeId || "" } : {}),
+      seedanceDraftDeliveryFileName: settings.seedanceDraftDeliveryFileName || output.fileName, seedanceDraftOutputNodeId: body.outputTargetNodeId || "" } : {}),
     ...(body.directorDialogueAudio ? { directorDialogueAudio: body.directorDialogueAudio } : {}),
     ...(body.characterVoiceReferences ? { characterVoiceReferences: body.characterVoiceReferences } : {}),
     video: { ...remoteVideo, localUrl: output.publicPath, fileName: output.fileName, filePath: output.filePath }
@@ -9047,11 +9048,11 @@ async function optimizeKlingFilmDirectorMultiPrompt(multiPrompt = []) {
   const protectedPrompts = multiPrompt.map((item) => protectKlingDirectorPrompt(item.prompt));
   try {
     const data = await subscribeFal(skillDirectorLlmEndpoint, {
-      input: {
+      input: falLlmInput({
         model: klingDirectorPromptFalModel,
         prompt: buildKlingDirectorOptimizationPrompt(protectedPrompts),
-        system_prompt: klingDirectorOptimizationSystemPrompt()
-      },
+        systemPrompt: klingDirectorOptimizationSystemPrompt()
+      }),
       logs: true
     }, { route: "kling-film-director-prompt-optimization", model: klingDirectorPromptFalModel });
     const optimizedPrompts = parseKlingDirectorOptimizations(extractFalText(data), protectedPrompts);
@@ -16613,6 +16614,9 @@ async function subscribeFal(endpoint, options = {}, context = {}) {
       error: summarizeFalError(error),
       context
     });
+    if (endpoint === falVideoTextEndpoint && context.route === "text-processing-video-analysis") {
+      throw textVideoAnalysisError(error, context.model, requestId);
+    }
     throw error;
   }
 }
@@ -19505,11 +19509,7 @@ async function processTextWithFal({ mode = "process", messages = [], text, textI
   const videoContext = await describeVideoInputs(videoInputs);
   const prompt = buildTextProcessingPrompt({ mode, messages, text, textInputs, imageDescriptions: imageContext.descriptions, videoDescriptions: videoContext.descriptions });
   const data = await subscribeFal("openrouter/router", {
-    input: {
-      model,
-      prompt,
-      system_prompt: mode === "agent" ? textAgentInstructions() : textProcessingInstructions()
-    },
+    input: falLlmInput({ model, prompt, systemPrompt: mode === "agent" ? textAgentInstructions() : textProcessingInstructions() }),
     logs: true
   });
   const outputText = extractFalText(data).trim();
@@ -19650,30 +19650,20 @@ function skillDirectorVisionInstructionForType(type) {
 }
 
 async function describeImagesWithFalVision(imageUrls, model, referenceLabels = "", typeInstructions = "", fallbackModel = falVisionTextFallbackModel) {
-  const input = {
-    image_urls: imageUrls,
-    prompt: [
-      referenceLabels ? `Use these image labels while describing the connected references:\n${referenceLabels}` : "",
-      typeInstructions || "Describe these images as concise visual prompt context. Focus on subject, setting, composition, camera, lighting, palette, mood, materials, and any important details."
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    system_prompt: "Return only useful prompt context. Do not use markdown.",
-    model
-  };
-
+  const prompt = [
+    referenceLabels ? `Use these image labels while describing the connected references:\n${referenceLabels}` : "",
+    typeInstructions || "Describe these images as concise visual prompt context. Focus on subject, setting, composition, camera, lighting, palette, mood, materials, and any important details."
+  ].filter(Boolean).join("\n\n");
+  const describe = selectedModel => subscribeFal("openrouter/router/vision", {
+    input: { image_urls: imageUrls, ...falLlmInput({ model: selectedModel, prompt, systemPrompt: "Return only useful prompt context. Do not use markdown." }) },
+    logs: true
+  });
   try {
-    return await subscribeFal("openrouter/router/vision", { input, logs: true });
+    return await describe(model);
   } catch (error) {
     if (!fallbackModel || fallbackModel === model) throw error;
     console.warn(`Fal vision model ${model} failed; retrying with ${fallbackModel}.`, error?.message || error);
-    return subscribeFal("openrouter/router/vision", {
-      input: {
-        ...input,
-        model: fallbackModel
-      },
-      logs: true
-    });
+    return describe(fallbackModel);
   }
 }
 
@@ -19684,7 +19674,7 @@ async function describeVideoInputs(videoInputs) {
   const data = await subscribeFal(falVideoTextEndpoint, {
     input: nativeVideoAnalysisInput({ videoUrls, videoInputs, model: falVideoTextModel }),
     logs: true
-  });
+  }, { route: "text-processing-video-analysis", model: falVideoTextModel });
   const description = extractFalText(data).trim();
   return {
     descriptions: description ? [`Connected videos, analyzed natively with temporal and audio context: ${description}`] : [],

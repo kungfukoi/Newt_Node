@@ -4,7 +4,7 @@ import { atlasMediaLlmBody, atlasMediaLlmEndpoint, openAiLlmBody, validateCreati
 
 test("Atlas look analysis follows the model's documented multimodal chat contract without unsupported response parameters", () => {
   const input = [{ role: "user", content: [{ type: "input_image", image_url: "first" }, { type: "input_image", image_url: "second" }] }];
-  const options = { model: "openai/gpt-6-astra", route: "look-style-analysis", input, reasoningEffort: "high", responseMimeType: "application/json" };
+  const options = { model: "openai/gpt-6.2-astra", route: "look-style-analysis", input, reasoningEffort: "high", responseMimeType: "application/json" };
   const body = atlasMediaLlmBody(options);
   assert.equal(body.text, undefined); assert.equal(body.reasoning, undefined);
   assert.equal(body.model, options.model);

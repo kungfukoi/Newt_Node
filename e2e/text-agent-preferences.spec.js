@@ -113,8 +113,8 @@ test("Text Agent model can be saved independently and reloaded", async ({ page }
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: /User Preferences/ }).click();
   const selector = page.getByLabel("Text Agent Model", { exact: true });
-  await expect(selector).toHaveValue("sol");
-  for (const model of ["astra", "sol"]) {
+  await expect(selector.locator("option:checked")).toHaveText("GPT-6.2 Astra");
+  for (const model of ["astra-6", "sol", "astra"]) {
     await selector.selectOption(model);
     await page.getByRole("button", { name: "Save Preferences", exact: true }).click();
     await expect.poll(() => settings.userPreferences.textAgentModel).toBe(model);
@@ -125,6 +125,6 @@ test("Text Agent model can be saved independently and reloaded", async ({ page }
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const section = page.getByRole("button", { name: /User Preferences/ });
   await section.click();
-  await expect(selector).toHaveValue("sol");
+  await expect(selector.locator("option:checked")).toHaveText("GPT-6.2 Astra");
   expect(errors).toEqual([]);
 });

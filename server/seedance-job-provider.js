@@ -144,7 +144,10 @@ function atlasJobAdapter(spec, key, fetchImpl) {
         const guidance = /omni_reference_task_type/i.test(detail)
           ? " For video edits, select Edit Existing Video before starting a new run. The existing request cannot be changed."
           : "";
-        throw Object.assign(confirmedProviderFailure(detail + guidance), { providerStatus: status });
+        throw Object.assign(confirmedProviderFailure(detail + guidance), {
+          providerStatus: status,
+          verifiedPredictionId: data.id === job.requestId && data.model === spec.endpoint ? data.id : null
+        });
       }
       if (["completed", "succeeded"].includes(status)) {
         const url = Array.isArray(data.outputs) ? data.outputs.find((value) => {

@@ -109,7 +109,7 @@ export function catalogTokenCost(provider, model, usage, snapshot = reader()) {
     const rate = metric => captured[metric]?.amountUsd ?? rates[metric] ?? 0;
     const amountUsd = ((input - cached - writes) * rate("input") + cached * rate("cached") + writes * rate("writes") + output * rate("output")) / 1e6;
     return { currency: "USD", estimated: true, pricingStatus: "estimated", pricingSource: "https://api.atlascloud.ai/api/v1/pricing/models",
-      pricingCheckedAt: captured.input?.pricingCheckedAt ?? (baseline.long ? "2026-09-10" : "2026-11-08"),
+      pricingCheckedAt: captured.input?.pricingCheckedAt ?? (endpoint === "openai/gpt-6.2-astra" ? "2026-12-07" : baseline.long ? "2026-09-10" : "2026-11-08"),
       amountUsd, unit: "million tokens", units: (input + output) / 1e6,
       pricingBasis: "Atlas Cloud reported input, cache and output tokens at verified list rates." };
   }

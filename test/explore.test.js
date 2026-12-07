@@ -78,9 +78,9 @@ test("medium, reference authority and cinematic craft are explicit rather than a
 });
 
 test("Astra structured output and Fal local validation reject malformed, duplicate and incomplete plans", () => {
-  const request = { route: "explore-plan", model: "gpt-6-astra", prompt: "test", responseMimeType: "application/json", reasoningEffort: "medium" };
+  const request = { route: "explore-plan", model: "gpt-6.2-astra", prompt: "test", responseMimeType: "application/json", reasoningEffort: "medium" };
   assert.equal(openAiLlmBody(request).text.format.type, "json_schema");
-  assert.equal(falLlmInput({ ...request, model: "openai/gpt-6-astra" }).reasoning, true);
+  assert.equal(falLlmInput({ ...request, model: "openai/gpt-6.2-astra" }).reasoning, true);
   const plan = { directions: [direction(), direction("Reflections")] };
   assert.deepEqual(validateExplorePlan(plan, 2), plan);
   assert.throws(() => validateExplorePlan(plan, 3), /expected/);
@@ -90,7 +90,7 @@ test("Astra structured output and Fal local validation reject malformed, duplica
 });
 
 test("Explore gives Fal the exact output contract, including string palettes and no echoed look fields", () => {
-  const body = falLlmInput({ model: "openai/gpt-6-astra", route: "explore-plan", prompt: "Brief", systemPrompt: explorePlanningInstructions });
+  const body = falLlmInput({ model: "openai/gpt-6.2-astra", route: "explore-plan", prompt: "Brief", systemPrompt: explorePlanningInstructions });
   assert.ok(body.system_prompt.includes(JSON.stringify(explorePlanSchema)));
   assert.match(body.system_prompt, /Palette is one descriptive string, never an array or object/);
   assert.match(body.system_prompt, /request metadata are inputs only/);
@@ -398,7 +398,7 @@ test("uncertain and recovered requests cannot be resumed automatically", async (
 test("planning route records successful and rejected paid usage, sends labeled images in one request", async () => {
   let handler, calls = [], history = [], output = { directions: [direction(), direction("Reflections")] };
   registerExploreRoutes({ post: (_, fn) => { handler = fn; } }, { runTextLlm: async () => { throw Error("Unexpected text-only call"); },
-    runMediaDescriptionLlm: async args => { calls.push(args); return { text: JSON.stringify(output), provider: "mock", model: "gpt-6-astra", usages: [{ cost: .01 }] }; },
+    runMediaDescriptionLlm: async args => { calls.push(args); return { text: JSON.stringify(output), provider: "mock", model: "gpt-6.2-astra", usages: [{ cost: .01 }] }; },
     recordHistory: async entry => { history.push(entry); }, estimateCost: () => ({ amountUsd: .01 }) });
   const body = { ...exploreRequest(input({ data: { directionCount: 2 }, references: [{ role: "product", label: "Bottle", url: "/outputs/bottle.png" }] })), nodeId: "test" };
   const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(value) { this.value = value; return this; } });
@@ -421,7 +421,7 @@ test("planning cleanup reaches the image runner once, preserves old work and rec
   let handler, calls = 0, history = [], invalid = false;
   const output = { directions: [direction(), direction("Reflections")].map(value => ({ ...value, palette: ["Ivory", "Charcoal"], styleFamily: "Extra", gradePreset: "Extra" })) };
   registerExploreRoutes({ post: (_, fn) => { handler = fn; } }, {
-    runTextLlm: async () => { calls++; return { provider: "fal", model: "openai/gpt-6-astra", usage: { cost: .02 }, text: JSON.stringify(invalid ? { directions: [{ ...direction(), palette: { color: "blue" } }] } : output) }; },
+    runTextLlm: async () => { calls++; return { provider: "fal", model: "openai/gpt-6.2-astra", usage: { cost: .02 }, text: JSON.stringify(invalid ? { directions: [{ ...direction(), palette: { color: "blue" } }] } : output) }; },
     recordHistory: async entry => history.push(entry), estimateCost: () => ({ amountUsd: .02 })
   });
   const fixture = runnerFixture({ resultItems: [item("Existing")], styleFamily: "Random", gradePreset: "Random" }, {
@@ -459,13 +459,13 @@ test("planning cleanup reaches the image runner once, preserves old work and rec
 test("the planning route and structured schema accept 25 directions and reject oversized batches", async () => {
   let handler, calls = 0;
   const plan = { directions: Array.from({ length: 25 }, (_, index) => direction(`Look ${index + 1}`)) };
-  const llmRequest = { route: "explore-plan", model: "gpt-6-astra", prompt: "test", responseMimeType: "application/json" };
+  const llmRequest = { route: "explore-plan", model: "gpt-6.2-astra", prompt: "test", responseMimeType: "application/json" };
   assert.equal(openAiLlmBody(llmRequest).text.format.schema.properties.directions.maxItems, 25);
   assert.equal(openAiLlmBody(llmRequest).max_output_tokens, 24000);
-  assert.equal(falLlmInput({ ...llmRequest, model: "openai/gpt-6-astra" }).max_tokens, 24000);
+  assert.equal(falLlmInput({ ...llmRequest, model: "openai/gpt-6.2-astra" }).max_tokens, 24000);
   assert.doesNotThrow(() => validateCreativeResponse({}, { route: "explore-plan", provider: "mock", text: JSON.stringify(plan) }));
   registerExploreRoutes({ post: (_, fn) => { handler = fn; } }, {
-    runTextLlm: async args => { calls++; assert.equal(JSON.parse(args.prompt).count, 25); return { text: JSON.stringify(plan), provider: "mock", model: "gpt-6-astra" }; },
+    runTextLlm: async args => { calls++; assert.equal(JSON.parse(args.prompt).count, 25); return { text: JSON.stringify(plan), provider: "mock", model: "gpt-6.2-astra" }; },
     recordHistory: async () => {}, estimateCost: () => ({ amountUsd: 0 })
   });
   const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(value) { this.value = value; } });

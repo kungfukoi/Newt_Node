@@ -185,6 +185,13 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
     return work;
   }
 
+  function displayedMessage(job) {
+    if (job.state === "uncertain" && job.spec.provider === "atlas" && job.lastError?.httpStatus === 504) {
+      return "Atlas Cloud timed out during submission (HTTP 504). No prediction ID was received. Check Atlas task history for this run before generating again.";
+    }
+    return job.message;
+  }
+
   function publicJob(job) {
     if (!job) return null;
     const body = job.spec.body;
@@ -196,7 +203,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
       providerStatus: job.providerStatus || "",
       model: job.spec.modelName, createdAt: job.createdAt, updatedAt: job.updatedAt,
       submittedAt: job.spec.body.generationSubmittedAt || job.createdAt, finishedAt: job.finishedAt || null,
-      message: job.message, health: job.health || "healthy", lastContactAt: job.lastContactAt || null,
+      message: displayedMessage(job), health: job.health || "healthy", lastContactAt: job.lastContactAt || null,
       providerAcceptedAt: job.providerAcceptedAt || job.submissionStartedAt || null,
       needsAttention: remoteVideoNeedsAttention(job), retryCount: job.retryCount || 0,
       lastError: job.lastError || null, events: job.events || [],
@@ -254,7 +261,14 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
             const client = await adapter(job.spec);
             // Validate against the original provider, model endpoint and credential.
             // Never call submit during recovery.
-            await client.poll({ ...job, requestId });
+            try {
+              await client.poll({ ...job, requestId });
+            } catch (error) {
+              if (!error.confirmedFailure || error.verifiedPredictionId !== requestId) throw error;
+              await commit(runId, { requestId, state: "failed", health: "failed", providerStatus: error.providerStatus,
+                lastContactAt: iso(), lastError: jobErrorDiagnostic(error), message: error.message });
+              return api.get(runId);
+            }
             await commit(runId, { requestId, state: "queued", health: "healthy", lastError: null, message: "Provider job attached; resuming original job tracking." });
           } finally { recoveryIds.delete(reservation); }
         } else if (input.action === "import" && importResult) {
@@ -306,7 +320,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
       return [...jobs.values()].filter((job) => activeGroups.has(job.spec.body.generationGroupId || job.runId) || now() - Date.parse(job.updatedAt) < 5 * 60 * 1000).map((job) => ({
       runId: job.runId, scope: job.spec.body.generationScope || remoteVideoScope(job.spec.body), nodeId: job.spec.body.nodeId, groupId: job.spec.body.generationGroupId || job.runId,
       batchIndex: Number(job.spec.body.generationBatchIndex) || 1, batchTotal: Number(job.spec.body.generationBatchTotal) || 1,
-      message: job.message, updatedAt: job.updatedAt, finishedAt: job.finishedAt || null, requestId: job.requestId || "",
+      message: displayedMessage(job), updatedAt: job.updatedAt, finishedAt: job.finishedAt || null, requestId: job.requestId || "",
       kind: "video", label: job.spec.modelName, nodeTitle: job.spec.body.nodeTitle,
       status: remoteVideoNeedsAttention(job) ? "attention" : job.state === "completed" ? "completed" : remoteVideoTerminal(job) ? "failed" : remoteVideoQueued(job) ? "queued" : "running",
       phase: remoteVideoNeedsAttention(job) ? "attention" : job.state === "completed" ? "complete" : remoteVideoTerminal(job) ? "failed" : job.remote ? "downloading" : remoteVideoQueued(job) ? "queued" : "generating",

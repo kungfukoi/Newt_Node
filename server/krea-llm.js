@@ -1,11 +1,12 @@
 // Krea OpenAPI /agent/send-message and /agent/wait-for-session, checked 2026-10-21.
 // Sessions are billable agent turns, not OpenAI-compatible completions.
+import { defaultOpenAiTextModel } from "../src/textModelDefaults.js";
 import { createHash } from "node:crypto";
 
 const endpoint = "/agent/send-message";
-export function buildKreaLlmInput({ prompt, systemPrompt = "", model = "gpt-5.6-terra", reasoningEffort = "low", attachments = [], responseMimeType = "text/plain" }) {
+export function buildKreaLlmInput({ prompt, systemPrompt = "", model = defaultOpenAiTextModel, reasoningEffort = "low", attachments = [], responseMimeType = "text/plain" }) {
   const pinnedModel = `openai/${String(model).replace(/^openai\//, "")}`;
-  if (!["openai/gpt-5.6-terra", "openai/gpt-6-astra", "openai/gpt-5.6-sol", "openai/gpt-5.6-luna", "openai/gpt-6.1-sol", "openai/gpt-6-sol", "openai/gpt-6-luna"].includes(pinnedModel)) {
+  if (!["openai/gpt-6.2-astra", "openai/gpt-5.6-terra", "openai/gpt-6-astra", "openai/gpt-5.6-sol", "openai/gpt-5.6-luna", "openai/gpt-6.1-sol", "openai/gpt-6-sol", "openai/gpt-6-luna"].includes(pinnedModel)) {
     throw Object.assign(new Error(`Krea does not support the configured LLM ${model}.`), { status: 400 });
   }
   if (attachments.length > 20) throw Object.assign(new Error("Krea accepts at most 20 analysis attachments."), { status: 400 });

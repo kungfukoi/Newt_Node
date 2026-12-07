@@ -10,7 +10,7 @@ import {
 } from "../src/textModelDefaults.js";
 
 test("text and native-video analysis use their intended Fal models", () => {
-  assert.equal(defaultFalTextModel, "openai/gpt-5.6-terra");
+  assert.equal(defaultFalTextModel, "openai/gpt-6.2-astra");
   assert.equal(defaultFalVideoTextModel, "google/gemini-3.1-pro-preview");
   assert.equal(falVideoTextEndpoint, "openrouter/router/video");
 });

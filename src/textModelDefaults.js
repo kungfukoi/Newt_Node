@@ -1,4 +1,5 @@
-export const defaultFalTextModel = "openai/gpt-5.6-terra";
+export const defaultOpenAiTextModel = "gpt-6.2-astra";
+export const defaultFalTextModel = `openai/${defaultOpenAiTextModel}`;
 export const defaultFalVideoTextModel = "google/gemini-3.1-pro-preview";
 export const falVideoTextEndpoint = "openrouter/router/video";
 

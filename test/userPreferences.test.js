@@ -10,9 +10,9 @@ import {
 
 test("Text Agent model preference defaults safely and remains independent of Director", () => {
   for (const value of [undefined, "unknown", null]) {
-    assert.equal(normalizeUserPreferences({ textAgentModel: value }).textAgentModel, "sol");
+    assert.equal(normalizeUserPreferences({ textAgentModel: value }).textAgentModel, "astra");
   }
-  for (const [preference, model] of [["sol", "gpt-5.6-sol"], ["astra", "gpt-6-astra"]]) {
+  for (const [preference, model] of [["sol", "gpt-5.6-sol"], ["astra", "gpt-6.2-astra"], ["astra-6", "gpt-6-astra"]]) {
     const saved = JSON.parse(JSON.stringify(normalizeUserPreferences({ textAgentModel: preference, directorProcessingModel: "sol" })));
     assert.equal(normalizeUserPreferences(saved).textAgentModel, preference);
     assert.equal(saved.directorProcessingModel, "sol");
@@ -35,8 +35,8 @@ test("Director processing preferences switch every Astra default to GPT-5.6 Sol"
   assert.equal(normalizeDirectorProcessingModel("unknown"), "astra");
   assert.deepEqual(directorProcessingModelIds("astra"), {
     preference: "astra",
-    openAiModel: "gpt-6-astra",
-    falModel: "openai/gpt-6-astra"
+    openAiModel: "gpt-6.2-astra",
+    falModel: "openai/gpt-6.2-astra"
   });
   assert.deepEqual(directorProcessingModelIds("sol"), {
     preference: "sol",

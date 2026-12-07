@@ -111,9 +111,10 @@ Provider support below is the configured source contract from `src/modelProvider
 | MiniMax H3 | krea | MiniMax H3 |
 | MiniMax H3 | atlas | MiniMax H3 |
 | MiniMax H3 | local | MiniMax H3 (576P) |
-| Text | fal | GPT-5.6 Terra, GPT-6 Astra, GPT-5.6 Sol |
-| Text | atlas | GPT-5.6 Luna, GPT-6 Astra, GPT-5.6 Sol |
-| Text | openai | GPT-5.6 Luna, GPT-6 Astra, GPT-5.6 Sol |
+| Text | fal | GPT-5.6 Terra, GPT-6.2 Astra, GPT-6 Astra, GPT-5.6 Sol |
+| Text | atlas | GPT-5.6 Luna, GPT-6.2 Astra, GPT-6 Astra, GPT-5.6 Sol |
+| Text | krea | GPT-5.6 Luna, GPT-6.2 Astra, GPT-6 Astra, GPT-5.6 Sol |
+| Text | openai | GPT-5.6 Luna, GPT-6.2 Astra, GPT-6 Astra, GPT-5.6 Sol |
 
 Nano Banana 2.1 has distinct Fal/Krea payloads, aspect ratios and estimates; Krea supports up to 14 references and excludes 8:1, while the integrated Fal schema does not specify a reference-count ceiling. Atlas 2.1 remains unsupported. Fal's integration-only availability note is dated 2026-10-06, not rechecked by this audit. Pricing is request/provider-specific and should come from the app's current estimates and recorded History rather than a static guide.
 

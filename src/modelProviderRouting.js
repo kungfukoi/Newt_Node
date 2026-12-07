@@ -62,10 +62,10 @@ const providerModelSupport = Object.freeze({
     ])
   }),
   llm: Object.freeze({
-    krea: Object.freeze(["GPT-5.6 Luna", "GPT-6 Astra", "GPT-5.6 Sol"]),
-    fal: Object.freeze(["GPT-5.6 Terra", "GPT-6 Astra", "GPT-5.6 Sol"]),
-    openai: Object.freeze(["GPT-5.6 Luna", "GPT-6 Astra", "GPT-5.6 Sol"]),
-    atlas: Object.freeze(["GPT-5.6 Luna", "GPT-6 Astra", "GPT-5.6 Sol"])
+    krea: Object.freeze(["GPT-5.6 Luna", "GPT-6.2 Astra", "GPT-6 Astra", "GPT-5.6 Sol"]),
+    fal: Object.freeze(["GPT-5.6 Terra", "GPT-6.2 Astra", "GPT-6 Astra", "GPT-5.6 Sol"]),
+    openai: Object.freeze(["GPT-5.6 Luna", "GPT-6.2 Astra", "GPT-6 Astra", "GPT-5.6 Sol"]),
+    atlas: Object.freeze(["GPT-5.6 Luna", "GPT-6.2 Astra", "GPT-6 Astra", "GPT-5.6 Sol"])
   })
 });
 

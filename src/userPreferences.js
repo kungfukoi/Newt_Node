@@ -1,20 +1,19 @@
+import { defaultOpenAiTextModel } from "./textModelDefaults.js";
 import { normalizeImageEditModel } from "./imageEdit.js";
 
 export const defaultUserPreferences = Object.freeze({
   imageEditorModel: normalizeImageEditModel(),
   directorProcessingModel: "astra",
-  textAgentModel: "sol"
+  textAgentModel: "astra"
 });
 
 export const directorProcessingModelOptions = Object.freeze([
-  Object.freeze({ value: "astra", label: "GPT-6 Astra" }),
-  Object.freeze({ value: "sol", label: "GPT-5.6 Sol" })
+  Object.freeze({ value: "astra", label: "GPT-6.2 Astra", model: defaultOpenAiTextModel }),
+  Object.freeze({ value: "astra-6", label: "GPT-6 Astra", model: "gpt-6-astra" }),
+  Object.freeze({ value: "sol", label: "GPT-5.6 Sol", model: "gpt-5.6-sol" })
 ]);
 
-export const textAgentModelOptions = Object.freeze([
-  Object.freeze({ value: "sol", label: "GPT-5.6 Sol" }),
-  Object.freeze({ value: "astra", label: "GPT-6 Astra" })
-]);
+export const textAgentModelOptions = directorProcessingModelOptions;
 
 export function normalizeUserPreferences(value) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -45,7 +44,7 @@ export function normalizeDirectorProcessingModel(value) {
 
 export function directorProcessingModelIds(value) {
   const preference = normalizeDirectorProcessingModel(value);
-  const openAiModel = preference === "sol" ? "gpt-5.6-sol" : "gpt-6-astra";
+  const openAiModel = directorProcessingModelOptions.find(option => option.value === preference).model;
   return {
     preference,
     openAiModel,

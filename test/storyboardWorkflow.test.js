@@ -183,12 +183,12 @@ test("cast repair only merges permitted staging fields and leaves the original d
 
 test("cast repair shares strict response validation across the reasoning provider adapters", () => {
   const route = "storyboard-cast-repair";
-  const openAi = openAiLlmBody({ model: "gpt-6-astra", route, prompt: "Repair staging", reasoningEffort: "high", responseMimeType: "application/json" });
+  const openAi = openAiLlmBody({ model: "gpt-6.2-astra", route, prompt: "Repair staging", reasoningEffort: "high", responseMimeType: "application/json" });
   assert.equal(openAi.text.format.strict, true);
   assert.deepEqual(openAi.text.format.schema, creativeSchemas[route]);
   assert.equal(openAi.reasoning.effort, "high");
   assert.equal(openAi.max_output_tokens, 24000);
-  const fal = falLlmInput({ model: "openai/gpt-6-astra", route, prompt: "Repair staging" });
+  const fal = falLlmInput({ model: "openai/gpt-6.2-astra", route, prompt: "Repair staging" });
   assert.equal(fal.reasoning, true);
   assert.equal(fal.max_tokens, openAi.max_output_tokens);
   assert.deepEqual(validateCreativeResponse({}, { route, provider: "test", text: JSON.stringify(castRepair()) }), castRepair());
