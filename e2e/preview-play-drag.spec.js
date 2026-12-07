@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { openFixture } from "./helpers.mjs";
 
-test("a partial video batch result leaves the current Preview playing", async ({ page }) => {
+test("Preview switches from a playing clip to each newly completed take", async ({ page }) => {
   await openFixture(page, {
     fixture: {
       nodes: [
@@ -27,6 +27,7 @@ test("a partial video batch result leaves the current Preview playing", async ({
   });
   const card = page.locator('[data-node-card-id="viewer"]');
   const video = card.locator(".preview-stage video");
+  const modelVideo = page.locator('[data-node-card-id="model"] .result-item video');
   const rail = card.locator(".preview-thumb-strip");
   const leftmost = rail.locator(".preview-thumb-select").first();
   await expect(leftmost).toHaveAttribute("aria-label", "Select preview 5");
@@ -38,14 +39,16 @@ test("a partial video batch result leaves the current Preview playing", async ({
   await requests[1].fulfill({ json: { video: { localUrl: "/outputs/e2e/new-take.mp4" } } });
   await expect(leftmost).toHaveAttribute("aria-label", "Select preview 6");
   await expect.poll(() => rail.evaluate(strip => strip.scrollLeft)).toBe(0);
-  await expect(video).toHaveAttribute("src", /motion\.mp4$/);
-  await expect.poll(() => video.evaluate(v => v.paused)).toBe(false);
+  await expect(video).toHaveAttribute("src", /new-take\.mp4$/);
+  await expect(modelVideo).toHaveAttribute("src", /new-take\.mp4$/);
+  await expect(leftmost).toHaveAttribute("aria-pressed", "true");
   await video.evaluate(v => v.pause());
   const box = await video.boundingBox();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
   await expect.poll(() => video.evaluate(v => v.currentTime)).toBeCloseTo(1.2, 1);
   await requests[0].fulfill({ json: { video: { localUrl: "/outputs/e2e/last-take.mp4" } } });
   await expect(video).toHaveAttribute("src", /last-take\.mp4$/);
+  await expect(modelVideo).toHaveAttribute("src", /last-take\.mp4$/);
   await expect(leftmost).toHaveAttribute("aria-label", "Select preview 6");
   await expect(leftmost).toHaveAttribute("aria-pressed", "true");
 });

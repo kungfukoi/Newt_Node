@@ -66,6 +66,7 @@ test("image Batch runs each start frame through a Video Model", async ({ page })
   });
   const viewer = card(page, "viewer");
   const player = viewer.locator(".preview-stage video");
+  const modelPlayer = card(page, "video").locator(".result-item video");
   const thumbs = viewer.getByRole("button", { name: /^Select preview \d+$/ });
   await expect(player).toHaveAttribute("src", /old-1\.mp4$/);
   await card(page, "video").getByRole("button", { name: /^Run Video/ }).click();
@@ -77,15 +78,16 @@ test("image Batch runs each start frame through a Video Model", async ({ page })
     await player.evaluate(video => video.play());
     first.resolve();
     await expect(thumbs).toHaveCount(3);
-    await expect(player).toHaveAttribute("src", /old-2\.mp4$/);
-    await expect.poll(() => player.evaluate(video => !video.paused && video.currentTime > 0)).toBe(true);
+    await expect(player).toHaveAttribute("src", /animate-1\.mp4$/);
+    await expect(modelPlayer).toHaveAttribute("src", /animate-1\.mp4$/);
   } finally {
     first.resolve();
     second.resolve();
   }
   await expect.poll(async () => (await savedNode(page, "video"))?.batchResults?.length).toBe(2);
   await expect(thumbs).toHaveCount(2);
-  await expect(player).toHaveAttribute("src", /animate-1\.mp4$/);
+  await expect(player).toHaveAttribute("src", /animate-2\.mp4$/);
+  await expect(modelPlayer).toHaveAttribute("src", /animate-2\.mp4$/);
   expect(calls.map(call => call.startFrameUrls).sort()).toEqual([["/outputs/e2e/source-1.png"], ["/outputs/e2e/source-2.png"]]);
   expect(new Set(calls.map(call => call.generationGroupId)).size).toBe(1);
   expect((await savedNode(page, "video")).batchMediaType).toBe("video");

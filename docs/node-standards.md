@@ -96,11 +96,11 @@ File drops/uploads reuse a byte-identical file already inside the current workfl
 
 Preview groups expanded batch entries by connected producer/output port and exposes the full result list in its thumbnail browser. Selecting a result on the producer updates Preview even if Preview saved an older index; selecting a Preview thumbnail updates the real producer, never a synthetic batch-entry node. Existing batch outputs must be browsable without rerunning generation.
 
-An Image Model connected to Preview keeps its existing gallery and the selected image during generation. Successful images append to the gallery, including images from Batch runs. Failed or stopped runs leave displayed images available. The collection sent to downstream Batch processors contains the current run's results.
+An Image Model connected to Preview keeps its existing gallery during generation. Whenever a connected producer publishes new media, Preview opens its Preview tab and shows the newest output, even if another source or thumbnail was selected. Users can browse older outputs again immediately. Successful images append to the gallery, including images from Batch runs. Failed or stopped runs leave displayed images available. The collection sent to downstream Batch processors contains the current run's results.
 
 Preview's thumbnail rail shows the newest result at the left and older results to its right. It returns to the left edge when a new result arrives or the viewer switches sources. Reordering the rail preserves producer selection and playback. Navigation follows the rail's visible order, with saved results that lack completion times ordered by the producer's result sequence.
 
-During a Video Model media batch, Preview keeps previous takes available for playback and selection alongside newly completed takes. Arriving takes preserve the active clip while the batch runs. The completed batch publishes its own result set, and a run that produces no new takes keeps the previous clips viewable.
+During a Video Model media batch, Preview keeps previous takes available for playback and selection alongside newly completed takes. Each arriving take becomes the displayed clip. The completed batch publishes its own result set, and a run that produces no new takes keeps the previous clips viewable.
 
 Disconnecting a Text Agent's last live batch input disables its saved batch pairs on the Prompt output for future runs. A standalone response can still flow over the Prompt wire. A standalone Send uses ordinary conversation and publishes a single response. Disconnecting a wire does not cancel an active run's captured inputs. Use Stop to stop queued work; provider jobs already submitted may still finish.
 
@@ -161,7 +161,7 @@ Saved catalog looks are copied into self-contained Style node snapshots. Display
 
 Preview playback controls must never start node movement. If native media controls consume a mouse release during a node drag, the next movement with the left button released ends the gesture before moving the node. Escape and window blur also release it through React Flow's normal drag-stop path.
 
-While a Video Model batch is running, completed takes appear in connected Preview result rails without replacing the selected take. If the model has no selected take, its first available result is selected. The normal final selection applies when the batch completes.
+Image Model and Video Model cards select each newly completed output along with connected Previews, including partial successes. A standalone model card follows the same rule. Users can browse earlier results from either control between completions. Publishing the final batch in run order preserves the displayed take when it is still available.
 
 Timeline live viewers retain their last displayed image until its replacement has decoded. Pending preview frames are coalesced rather than accumulated, and stale callbacks are discarded on source changes/unmount. Playback holds the complete previous composition while any active visible layer seeks/loads, preventing lower-layer flashes; real timeline gaps remain black. Canvas buffers resize only when composition dimensions change. Timeline timing, edits, hidden tracks and export sources are unaffected.
 

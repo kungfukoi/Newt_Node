@@ -4,7 +4,7 @@ import { appendUniqueVideoResults } from "../remoteVideoJobs.js";
 
 // Each entry gets isolated runner state and graph inputs. Only the collected
 // results are published to the real node; workers never swap the live graph.
-export async function runMediaBatch({ node, plan, execute, update, stopped, keepImagePreview = false, selectedResultUrl = () => node.data.resultUrl, concurrency = 3 }) {
+export async function runMediaBatch({ node, plan, execute, update, stopped, keepImagePreview = false, concurrency = 3 }) {
   const retry = Boolean(node.data.batchRetryEntry);
   const keepVideoPreview = node.type === "videoModel";
   const previousVideos = keepVideoPreview ? existingResultItemsForNode(node, "video") : [];
@@ -38,12 +38,12 @@ export async function runMediaBatch({ node, plan, execute, update, stopped, keep
     collection.sort((a, b) => (a.batchRunIndex || 0) - (b.batchRunIndex || 0));
     return { items, collection };
   }
-  function imagePreviewPatch(items) {
-    const resultItems = [...previousImages, ...items.filter(item => !previousImageUrls.has(item.url))];
-    const selectedUrl = selectedResultUrl();
-    const selectedResultIndex = Math.max(0, resultItems.findIndex(item => item.url === selectedUrl));
-    const item = resultItems[selectedResultIndex];
-    return item ? { resultItems, resultUrl: item.url, resultType: item.type, selectedResultIndex } : {};
+  function resultPatch(items) {
+    const resultItems = keepImagePreview ? [...previousImages, ...items.filter(item => !previousImageUrls.has(item.url))] : items;
+    const first = resultItems[0];
+    if (!first) return {};
+    if (node.type === "imageModel" || keepVideoPreview) return { resultItems, resultType: first.type };
+    return { resultItems, resultType: first.type, resultUrl: first.url, selectedResultIndex: 0 };
   }
   function publish() {
     if (stopped()) return;
@@ -52,17 +52,15 @@ export async function runMediaBatch({ node, plan, execute, update, stopped, keep
     const active = states.find(state => !state.finished && state.data.status === "running")?.data || {};
     // Keep the gallery available while publishing only this batch's entries downstream.
     const previewItems = keepVideoPreview ? appendUniqueVideoResults(previousVideos, items) : items;
-    const previewIndex = keepVideoPreview ? Math.max(0, previewItems.findIndex(item => item.url === selectedResultUrl())) : 0;
-    const previewItem = previewItems[previewIndex];
     update({ status: "running", batchProgress: `${completed} / ${plan.length}`, batchResults: collection, ...(collection.length ? { batchMediaType: collection[0].type } : {}),
       ...Object.fromEntries(["keyerProgress", "keyerJobId", "videoOutpaintStage"].filter(key => active[key] !== undefined).map(key => [key, active[key]])),
-      ...(keepImagePreview ? imagePreviewPatch(items) : items.length && previewItem ? { resultItems: previewItems, resultUrl: previewItem.url, resultType: previewItem.type, selectedResultIndex: previewIndex } : {}),
+      ...(items.length ? resultPatch(previewItems) : {}),
       ...(textMode ? { resultText: batchPromptSummary(collection) } : {}),
       remoteVideoRunIds: [...new Set(states.flatMap(state => state.data.remoteVideoRunIds || []))] });
   }
   update({ status: "running", error: "", batchRunActive: true, batchProgress: `0 / ${plan.length}`, batchFailedEntries: retainedFailures,
     batchResults: retainedBatch,
-    ...(!keepVideoPreview && !keepImagePreview ? { resultItems: retained, resultUrl: retained[0]?.url || "", selectedResultIndex: 0 } : {}),
+    ...(!keepVideoPreview && node.type !== "imageModel" ? { resultItems: retained, resultUrl: retained[0]?.url || "", selectedResultIndex: 0 } : {}),
     ...(textMode ? { resultText: batchPromptSummary(retainedBatch) } : {}) });
   await runBatchEntries(plan, { concurrency, stopped, run: async (entry, index) => {
     const state = states[index];
@@ -90,7 +88,7 @@ export async function runMediaBatch({ node, plan, execute, update, stopped, keep
   const replacePreview = items.length > (keepVideoPreview ? retained.length : 0);
   update({ ...lastPatch, status: failures.length ? "error" : "complete", error: message, batchRunActive: false, batchProgress: "", batchRetryEntry: null,
     batchFailedEntries: [...retainedFailures, ...failures], batchResults: collection,
-    ...(keepImagePreview ? imagePreviewPatch(items) : replacePreview ? { resultItems: items, resultUrl: items[0].url, resultType: items[0].type, selectedResultIndex: 0 } : {}),
+    ...(replacePreview ? resultPatch(items) : {}),
     ...(textMode ? { resultText: batchPromptSummary(collection) } : {}) });
   return { status: failures.length ? "error" : "complete", ...(failures.length ? { error: new Error(message) } : {}), resultItems: items };
 }

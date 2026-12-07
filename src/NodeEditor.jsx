@@ -276,7 +276,7 @@ import {
 } from "./mediaAssets.js";
 import { appendResultItems, existingResultItemsForNode, normalizedResultItems, replacementResultItems } from "./mediaResults.js";
 import { embeddedAudioOutputPortId, videoNodeOutputKind, videoNodeOutputLabel, videoNodeOutputPortDefinitions } from "./videoNodeOutputs.js";
-import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes, previewStarKey, previewStarReferences, togglePreviewStarItems, remapPreviewStars } from "./previewSelection.js";
+import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes, newestAddedPreviewIndex, modelGenerationResultPatch, previewStarKey, previewStarReferences, togglePreviewStarItems, remapPreviewSources } from "./previewSelection.js";
 import {
   adjacentPreviewLayoutItem,
   previewLayoutDropBeforeId,
@@ -2992,14 +2992,15 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const styleOutputMaybeChanged = ["stylePreset", "libraryStyle", "gradePreset", "precisePalette", "customPaletteRgbText", "customPaletteColors", "customPalettePreviewUrl"].some((key) => Object.prototype.hasOwnProperty.call(patch, key));
     setNodes((current) => {
       const sourceBeforeUpdate = current.find((node) => node.id === nodeId);
-      const shouldUpdateConnectedPreviews = Array.isArray(patch.resultItems) && patch.resultItems.some((item) => item?.url);
+      const shouldUpdateConnectedPreviews = (Array.isArray(patch.resultItems) && patch.resultItems.some((item) => item?.url))
+        || (patch.status === "complete" && Boolean(patch.resultUrl));
       const shouldUpdateAssemblyPreviews = Object.prototype.hasOwnProperty.call(patch, "assemblyFrameUrl") && Boolean(patch.assemblyFrameUrl);
       let nextNodes = current.map((node) =>
         node.id === nodeId
           ? (() => {
               const data = {
                 ...node.data,
-                ...patch,
+                ...modelGenerationResultPatch(node, patch),
                 ...(node.type === "style" && patch.precisePalette ? { precisePalette: { ...node.data.precisePalette, ...patch.precisePalette } } : {})
               };
               if (node.type === "utility") nextUtilityData = data;
@@ -3023,9 +3024,13 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         nextNodes = updateBoundNodeReferenceLabels(nextNodes, sourceBeforeUpdate, patch.title, groupsRef.current, edgesRef.current);
       }
       let updatedNodes = nextNodes;
-      if (shouldUpdateConnectedPreviews || shouldUpdateAssemblyPreviews) {
+      const manualResultSelection = Object.hasOwn(patch, "selectedResultIndex") && !patch.status && !patch.batchProgress;
+      if (shouldUpdateConnectedPreviews || shouldUpdateAssemblyPreviews || manualResultSelection) {
         try {
-          updatedNodes = syncConnectedPreviewNodes(nextNodes, nodeId, edgesRef.current, shouldUpdateAssemblyPreviews ? "frameOut" : "");
+          updatedNodes = syncConnectedPreviewNodes(nextNodes, sourceBeforeUpdate, edgesRef.current, {
+            preferredSourcePort: shouldUpdateAssemblyPreviews ? "frameOut" : "",
+            manualResultSelection
+          });
         } catch (error) {
           console.warn("Could not sync connected preview nodes after result update:", error);
         }
@@ -3194,7 +3199,9 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     }
   }
 
-  function syncConnectedPreviewNodes(nextNodes, sourceNodeId, currentEdges, preferredSourcePort = "") {
+  function syncConnectedPreviewNodes(nextNodes, previousSource, currentEdges, { preferredSourcePort = "", manualResultSelection = false } = {}) {
+    if (!previousSource) return nextNodes;
+    const sourceNodeId = previousSource.id;
     const previewConnections = currentEdges.filter((edge) =>
       edge.from.nodeId === sourceNodeId &&
       edge.to.port === "sourceIn" &&
@@ -3212,13 +3219,26 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const incomingByPreview = buildIncomingByNode(nextNodes, currentEdges);
     return nextNodes.map((node) => {
       if (node.type !== "preview") return node;
-      const incomingSources = incomingByPreview[node.id]?.sourceIn || [];
-      if (!incomingSources.some(({ edge }) => edge.from.nodeId === sourceNodeId)) return node;
+      const incomingSources = (incomingByPreview[node.id]?.sourceIn || []).filter(({ edge }) => edge.from.nodeId === sourceNodeId);
+      if (!incomingSources.length) return node;
 
       const previewSources = connectedPreviewSources(incomingSources);
-      const sourceGroup = preferredSourcePort
-        ? selectAssemblyPreviewSource(previewSources, sourceNodeId, preferredSourcePort)
-        : previewSources.find((source) => source.sourceNodeId === sourceNodeId);
+      if (!preferredSourcePort) {
+        for (const source of previewSources) {
+          const edge = incomingSources.find(input => input.edge.from.port === source.sourcePort)?.edge;
+          const previousItems = previewSourceResultItems(previousSource, edge, source.type);
+          const index = newestAddedPreviewIndex(previousItems, source.items);
+          if (index >= 0) {
+            return { ...node, data: { ...node.data, previewTab: "preview", previewSourceId: source.id,
+              previewItemIndex: index, previewResultUrl: source.items[index].url } };
+          }
+        }
+        if (manualResultSelection && node.data.previewResultUrl && previewSources.some(source => source.id === node.data.previewSourceId)) {
+          return { ...node, data: { ...node.data, previewResultUrl: "" } };
+        }
+        return node;
+      }
+      const sourceGroup = selectAssemblyPreviewSource(previewSources, sourceNodeId, preferredSourcePort);
       if (!sourceGroup) return node;
       const selectedItemIndex = sourceGroup.items.findIndex((item) => item.sourceSelectedResult);
       const previewItemIndex = selectedItemIndex >= 0 ? selectedItemIndex : Math.max(0, sourceGroup.items.length - 1);
@@ -3229,6 +3249,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         data: {
           ...node.data,
           previewSourceId: sourceGroup.id,
+          previewResultUrl: "",
           previewItemIndex
         }
       };
@@ -4377,7 +4398,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         : item
     ));
     const updatedNodes = dataPatch.resultItems?.some((item) => item?.url) || dataPatch.storyboardBoardUrl
-      ? syncConnectedPreviewNodes(nextNodes, nodeId, edgesRef.current)
+      ? syncConnectedPreviewNodes(nextNodes, node, edgesRef.current)
       : nextNodes;
     nodesRef.current = updatedNodes;
     setNodes(updatedNodes);
@@ -5177,7 +5198,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
             }
           : item
       ));
-      const updatedNodes = syncConnectedPreviewNodes(nextNodes, currentNode.id, edgesRef.current);
+      const updatedNodes = syncConnectedPreviewNodes(nextNodes, currentNode, edgesRef.current);
       nodesRef.current = updatedNodes;
       setNodes(updatedNodes);
       return asset.localUrl;
@@ -7188,7 +7209,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     });
     const pastedNodeMap = new Map(pastedNodes.map((node) => [node.id, node]));
     for (const node of pastedNodes) {
-      if (node.type === "preview") node.data = remapPreviewStars(node.data, idMap);
+      if (node.type === "preview") node.data = remapPreviewSources(node.data, idMap);
       if (node.type !== "batch") continue;
       const remap = key => { for (const [oldId, newId] of idMap) if (key.startsWith(`${oldId}:`)) return `${newId}${key.slice(oldId.length)}`; return key; };
       node.data.batchOrder = (node.data.batchOrder || []).map(remap);
@@ -7659,7 +7680,6 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       let outputTarget;
       const outcome = await runMediaBatch({ node, plan, stopped: () => token.stopped,
         keepImagePreview: node.type === "imageModel" && hasConnectedPreview(node.id, graphNodes, graphEdges),
-        selectedResultUrl: () => nodesRef.current.find(item => item.id === node.id)?.data.resultUrl,
         concurrency: nodeBatchConcurrency(node, modelProviderPreferences),
         update: patch => { if (!token.stopped) actions.updateNode(node.id, patch); },
         execute: async (entry, capture) => {
@@ -8547,8 +8567,9 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
             ? basePrompt
           : buildEffectiveImagePrompt(basePrompt, imageInstructionSources, aspectRatio, currentIncomingByNode);
         const runIndexes = nodeRunIndexes(batchCount);
-        const settled = await settleSequential(runIndexes, (index) =>
-          runImageModelGeneration({
+        const completedImages = [];
+        const settled = await settleSequential(runIndexes, async (index) => {
+          const images = await runImageModelGeneration({
             node: currentNode,
             prompt,
             aspectRatio,
@@ -8557,23 +8578,23 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
             index,
             generationGroupId,
             batchTotal: batchCount
-          }),
-          imageRunStaggerMs
-        );
+          });
+          completedImages.push(...images);
+          if (index < batchCount - 1) {
+            const keepHistory = !runOptions.batchGroupId && hasConnectedPreview(currentNode.id, nodesRef.current, edgesRef.current);
+            updateNode(currentNode.id, { status: "running", resultItems: appendResultItems(keepHistory ? previousImageResults : [], completedImages, "image") });
+          }
+          return images;
+        }, imageRunStaggerMs);
         const successes = fulfilledRunValues(settled, { flatten: true });
         const failures = rejectedRunResults(settled);
         ensureRunSuccesses(successes, failures, "Image generation failed.");
         const keepPreview = !runOptions.batchGroupId && hasConnectedPreview(currentNode.id, nodesRef.current, edgesRef.current);
-        const { resultItems, firstNewIndex } = appendedNodeResultState(keepPreview ? previousImageResults : [], successes, "image");
-        const selectedUrl = keepPreview && nodesRef.current.find(item => item.id === currentNode.id)?.data.resultUrl;
-        const previousSelection = previousImageResults.findIndex(item => item.url === selectedUrl);
-        const selectedResultIndex = previousSelection >= 0 ? previousSelection : firstNewIndex;
+        const resultItems = appendResultItems(keepPreview ? previousImageResults : [], successes, "image");
 
         updateNode(currentNode.id, {
           status: "complete",
-          resultUrl: resultItems[selectedResultIndex].url,
           resultItems,
-          selectedResultIndex,
           resultText: resultTextFromItems(successes),
           error: batchRunError("image", batchCount, successes, failures),
           ...(!runOptions.batchGroupId ? { batchResults: undefined, batchFailedEntries: [], batchRetryEntry: null } : {})
@@ -8635,15 +8656,9 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           completedVideos.push(generated);
           if (token.stopped || currentVideoScopeRef.current !== runScope) return generated;
           const resultItems = appendUniqueVideoResults(previousVideoResults, completedVideos);
-          // Keep the Preview player on the current take while other takes finish.
-          const selectedUrl = nodesRef.current.find((node) => node.id === currentNode.id)?.data.resultUrl;
-          const selectedIndex = resultItems.findIndex((item) => item.url === selectedUrl);
           updateNode(currentNode.id, {
             status: "running", resultItems,
             remoteVideoRunIds: [...new Set([...(currentNode.data.remoteVideoRunIds || []), ...completedVideos.map((item) => item.generationRunId).filter(Boolean)])],
-            ...(selectedIndex >= 0
-              ? { resultUrl: selectedUrl, selectedResultIndex: selectedIndex }
-              : { resultUrl: resultItems[0]?.url || "", selectedResultIndex: 0 }),
             resultText: ""
           });
           markOutputTargetSaved(outputTarget, completedVideos, "video");
@@ -8663,13 +8678,10 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       updateNode(currentNode.id, { remoteVideoRunIds });
       ensureRunSuccesses(successes, failures, "Video generation failed.");
       const resultItems = appendUniqueVideoResults(previousVideoResults, successes);
-      const firstNewIndex = resultItems.findIndex((item) => item.url === successes[0].url);
 
       updateNode(currentNode.id, {
         status: "complete",
-        resultUrl: successes[0].url,
         resultItems,
-        selectedResultIndex: firstNewIndex,
         resultText: "",
         error: [batchRunError("video", batchCount, successes, failures), ...successes.map(item => item.warning)].filter(Boolean).join(" ")
       });
@@ -14276,7 +14288,7 @@ function NodeBody({
       const item = previewItems[index];
       if (!item?.url) return;
       const producer = (incoming.sourceIn || []).find(item => item.source.id === previewSource.sourceNodeId)?.source;
-      if (producer?.type === "cameraCoverage") { onUpdate(producer.id, selectCoverageVersion(normalizeCameraCoverageData(producer.data), item.shotId, item.versionId)); onUpdate(node.id, { previewSourceId: previewSource.id, previewItemIndex: index }); return; }
+      if (producer?.type === "cameraCoverage") { onUpdate(producer.id, selectCoverageVersion(normalizeCameraCoverageData(producer.data), item.shotId, item.versionId)); onUpdate(node.id, { previewSourceId: previewSource.id, previewItemIndex: index, previewResultUrl: "" }); return; }
       onUpdate(previewSource.sourceNodeId, previewSource.sourcePort === "frameOut"
         ? { assemblyFrameUrl: item.url }
         : {
@@ -14285,6 +14297,7 @@ function NodeBody({
           });
       onUpdate(node.id, {
         previewSourceId: previewSource.id,
+        previewResultUrl: "",
         previewItemIndex: index
       });
     }
@@ -14459,7 +14472,7 @@ function NodeBody({
             <select
               className="connected-field"
               value={previewSource?.id || ""}
-              onChange={(event) => onUpdate(node.id, { previewSourceId: event.target.value, previewItemIndex: 0 })}
+              onChange={(event) => onUpdate(node.id, { previewSourceId: event.target.value, previewItemIndex: 0, previewResultUrl: "" })}
             >
               {previewSources.map((source) => (
                 <option key={source.id} value={source.id}>

@@ -21,7 +21,12 @@ export function togglePreviewStarItems(stars, item) {
     ? items.filter(value => previewStarKey(value) !== key) : [...items, item];
 }
 
-export function remapPreviewStars(data, idMap) {
+export function remapPreviewSources(data, idMap) {
+  const separator = typeof data.previewSourceId === "string" ? data.previewSourceId.lastIndexOf(":") : -1;
+  if (separator >= 0) {
+    const producer = idMap.get(data.previewSourceId.slice(0, separator));
+    if (producer) data = { ...data, previewSourceId: producer + data.previewSourceId.slice(separator) };
+  }
   if (!Array.isArray(data.previewStarredItems)) return data;
   return { ...data, previewStarredItems: data.previewStarredItems.filter(Boolean).map(item => ({ ...item,
     sourceNodeId: idMap.get(item.sourceNodeId) || item.sourceNodeId })) };
@@ -76,13 +81,54 @@ export function newestPreviewItemIndexes(items) {
   return indexes.map(index => Number.isFinite(items[index].previewCompletedAt) ? timed[nextTimed++] : index);
 }
 
+// Batch snapshots can repeat or reorder results already shown. Match occurrences
+// so only a newly published result can take the viewer away from its current item.
+export function newestAddedPreviewIndex(previousItems, items) {
+  const remaining = new Map();
+  for (const item of previousItems) remaining.set(item.url, (remaining.get(item.url) || 0) + 1);
+  const added = [];
+  for (const [index, item] of items.entries()) {
+    const count = remaining.get(item.url) || 0;
+    if (count) remaining.set(item.url, count - 1);
+    else added.push(index);
+  }
+  if (added.length < 2) return added[0] ?? -1;
+  const [newest] = newestPreviewItemIndexes(added.map(index => items[index]));
+  return added[newest];
+}
+
+export function modelGenerationResultPatch(node, patch) {
+  if (node.type !== "imageModel" && node.type !== "videoModel") return patch;
+  if (!Array.isArray(patch.resultItems) || !["running", "complete", "error"].includes(patch.status)) return patch;
+  const items = patch.resultItems.filter(item => item?.url);
+  if (!items.length) return patch;
+  const data = node.data;
+  const previous = Array.isArray(data.resultItems) ? data.resultItems.filter(item => item?.url) : [];
+  if (!previous.length && data.resultUrl) previous.push({ url: data.resultUrl });
+  let index = newestAddedPreviewIndex(previous, items);
+  if (index < 0) {
+    // Progress and final batch snapshots can reorder the same media after a user browses.
+    const savedIndex = Number(data.selectedResultIndex);
+    index = items[savedIndex] && items[savedIndex].url === data.resultUrl
+      ? savedIndex : items.findIndex(item => item.url === data.resultUrl);
+    if (index < 0) index = newestPreviewItemIndexes(items)[0];
+  }
+  return { ...patch, resultUrl: items[index].url, selectedResultIndex: index };
+}
+
 export function previewSelectedItemIndexForSource(node, source) {
   const items = source?.items || [];
   if (!items.length) return 0;
 
+  const savedIndex = Math.trunc(Number(node?.data?.previewItemIndex));
+  const resultUrl = node?.data?.previewResultUrl;
+  if (source.id === node?.data?.previewSourceId && resultUrl) {
+    if (items[savedIndex]?.url === resultUrl) return savedIndex;
+    const index = items.findLastIndex(item => item.url === resultUrl);
+    if (index >= 0) return index;
+  }
   const sourceSelectedIndex = items.findIndex((item) => item.sourceSelectedResult);
   if (sourceSelectedIndex >= 0) return sourceSelectedIndex;
-  const savedIndex = Math.trunc(Number(node?.data?.previewItemIndex));
   const legacy = source?.legacyPreviewSources?.find(item => item.id === node?.data?.previewSourceId);
   if (legacy) {
     const index = items.findIndex(item => item.url === legacy.url);

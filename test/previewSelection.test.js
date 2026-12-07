@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { previewSelectionForNode, groupPreviewConnections, previewStarKey, previewStarReferences, togglePreviewStarItems } from "../src/previewSelection.js";
+import { previewSelectionForNode, newestAddedPreviewIndex, modelGenerationResultPatch, groupPreviewConnections, previewStarKey, previewStarReferences, togglePreviewStarItems } from "../src/previewSelection.js";
 import { cloneGraphState, remapImportedGraph, workflowStateFingerprint } from "../src/workflowState.js";
 
 test("Preview stars survive workflow serialization, graph imports and new results", () => {
@@ -13,7 +13,8 @@ test("Preview stars survive workflow serialization, graph imports and new result
   stars = togglePreviewStarItems(stars, refs[2]);
   assert.equal(stars.length, 2);
   const graph = { nodes: [{ id: "producer", type: "videoModel", x: 0, y: 0, data: {} },
-    { id: "viewer", type: "preview", x: 300, y: 0, data: { previewStarredItems: stars } }], edges: [], groups: [] };
+    { id: "viewer", type: "preview", x: 300, y: 0, data: { previewStarredItems: stars,
+      previewSourceId: "producer:videoOut", previewResultUrl: source.items[1].url } }], edges: [], groups: [] };
   const restored = cloneGraphState(JSON.parse(JSON.stringify(graph)));
   assert.deepEqual(restored.nodes[1].data.previewStarredItems, stars);
   const fingerprint = workflowStateFingerprint(graph);
@@ -21,6 +22,8 @@ test("Preview stars survive workflow serialization, graph imports and new result
   const appendedRefs = previewStarReferences({ ...source, items: [...source.items, { url: "/outputs/new.mp4", type: "video" }] });
   assert.equal(previewStarKey(appendedRefs[2]), previewStarKey(stars[1]));
   const copied = remapImportedGraph(restored);
+  assert.equal(copied.nodes[1].data.previewSourceId, copied.nodes[0].id + ":videoOut");
+  assert.equal(copied.nodes[1].data.previewResultUrl, source.items[1].url);
   assert.equal(copied.nodes[1].data.previewStarredItems[0].sourceNodeId, copied.nodes[0].id);
   assert.equal(stars[0].sourceNodeId, "producer");
   assert.deepEqual(togglePreviewStarItems(stars, refs[0]), [refs[2]]);
@@ -73,6 +76,39 @@ test("Preview follows producer selection even when its saved item index is stale
   assert.equal(selection.source.id, "image-1:imageOut");
   assert.equal(selection.itemIndex, 0);
   assert.equal(selection.item.url, "/outputs/image-1:imageOut-0.png");
+});
+
+test("only new occurrences move Preview, in completion order when available", () => {
+  const a = { url: "a" }, b = { url: "b" };
+  assert.equal(newestAddedPreviewIndex([a, b], [b, a]), -1);
+  assert.equal(newestAddedPreviewIndex([a, b], [a, a, b]), 1);
+  assert.equal(newestAddedPreviewIndex([], [a, b]), 1);
+  assert.equal(newestAddedPreviewIndex([], [{ ...a, previewCompletedAt: 5 }, { ...b, previewCompletedAt: 2 }]), 0);
+});
+
+test("Preview tracks the displayed result through a reordered final batch", () => {
+  const group = source("model:videoOut", 0);
+  const item = group.items[1];
+  const node = { data: { previewSourceId: group.id, previewItemIndex: 2, previewResultUrl: item.url } };
+  assert.equal(previewSelectionForNode(node, [group]).item, item);
+  group.items.splice(1, 1);
+  assert.equal(previewSelectionForNode(node, [group]).item, group.items[0]);
+});
+
+test("model selection follows completions and survives final snapshots and partial failures", () => {
+  for (const type of ["imageModel", "videoModel"]) {
+    const old = { url: "/old" }, early = { url: "/early", previewCompletedAt: 1 }, late = { url: "/late", previewCompletedAt: 2 };
+    const node = { type, data: { resultUrl: old.url } };
+    const recovery = modelGenerationResultPatch(node, { status: "complete", resultItems: [old, late, early] });
+    assert.equal(recovery.selectedResultIndex, 1);
+    assert.equal(recovery.resultUrl, late.url);
+    node.data = { ...node.data, ...recovery, resultUrl: early.url, selectedResultIndex: 2 };
+    const final = modelGenerationResultPatch(node, { status: "error", resultItems: [early, late] });
+    assert.equal(final.resultUrl, early.url);
+    assert.equal(final.selectedResultIndex, 0);
+    const manual = { resultUrl: old.url, selectedResultIndex: 0 };
+    assert.equal(modelGenerationResultPatch(node, manual), manual);
+  }
 });
 
 test("Preview rail follows the live source when its saved selection is invalid", () => {

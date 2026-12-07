@@ -1,6 +1,6 @@
 import { coverageJobState } from "./cameraCoverage.js";
 import { remapDirectorDialogueData } from "./characterDialogue.js";
-import { remapPreviewStars } from "./previewSelection.js";
+import { remapPreviewSources } from "./previewSelection.js";
 
 export function cloneGraphState(state, copyNode = cloneNode) {
   return {
@@ -225,7 +225,7 @@ export function remapImportedGraph(graph = {}, offset = {}, stamp = Date.now()) 
       x: Math.round(node.x + safeOffset.x),
       y: Math.round(node.y + safeOffset.y),
       data: {
-        ...remapPreviewStars(remapDirectorDialogueData(["cameraCoverage", "vector"].includes(node.type) ? resetCopiedNodeRuntime(clonedNode.data || {}) : clonedNode.data || {}, idMap), idMap),
+        ...remapPreviewSources(remapDirectorDialogueData(["cameraCoverage", "vector"].includes(node.type) ? resetCopiedNodeRuntime(clonedNode.data || {}) : clonedNode.data || {}, idMap), idMap),
         ...(Object.keys(remappedBindings).length ? { nodeReferenceBindings: remappedBindings } : {})
       }
     };
