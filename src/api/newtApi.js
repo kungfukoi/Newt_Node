@@ -1,3 +1,4 @@
+import { isMagi2Model } from "../magi2.js";
 import { isSeedance25Model } from "../seedance25.js";
 import { isFlux3MaxModel } from "../flux3Max.js";
 import { findLtxVfxModel, ltxVfxModels } from "../ltxVfx.js";
@@ -466,7 +467,11 @@ export const generationApi = {
     return postJson("/api/node/generate-image", body, "Image generation failed.");
   },
 
-  generateNodeVideo(body) {
+  async generateNodeVideo(body) {
+    if (isMagi2Model(body.model)) {
+      const { response, data } = await nodeApi.generateVideo(body);
+      return ensureOk(response, data, "MAGI-2 generation failed.");
+    }
     return postJson("/api/node/generate-video", body, "Video generation failed.");
   }
 };
@@ -615,6 +620,11 @@ export const nodeApi = {
   },
 
   async generateVideo(body, label = "Video generation") {
+    if (isMagi2Model(body.model)) {
+      const health = await getJson("/api/health", "Could not verify MAGI-2 support.");
+      if (!health.routes?.magi2) throw new Error("Restart the NewtNode backend to activate MAGI-2. No generation was submitted.");
+      return fetchJsonApi("/api/node/generate-video", jsonBody(body), label, { retryLocalApi: false });
+    }
     if (isFlux3MaxModel(body.model)) {
       const health = await getJson("/api/health", "Could not verify FLUX 3 Max support.");
       if (health.routes?.flux3Max !== true) throw new Error("Restart the NewtNode backend to activate FLUX 3 Max. No generation was submitted.");

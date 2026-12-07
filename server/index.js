@@ -18,6 +18,8 @@ import { ideogramVectorCost, ideogramVectorRates } from "../src/ideogramVector.j
 import { createCameraCoverageService, registerCameraCoverageRoutes } from "./camera-coverage.js";
 import { registerStoryboardScriptRoutes } from "./routes/storyboardScripts.js";
 import { scriptFileByteLimit } from "../src/storyboardScriptImport.js";
+import { isMagi2Model, magi2ModelName } from "../src/magi2.js";
+import { generateMagi2, requireMagi2Provider } from "./magi2.js";
 import { isKling4Model, kling4Endpoints } from "../src/kling4.js";
 import { generateKling4, kling4HistorySettings } from "./kling4.js";
 import { registerWindowLifecycle } from "./window-lifecycle.js";
@@ -596,6 +598,7 @@ const videoModelNames = {
   seedance: "Seedance 2.0",
   seedance25: seedance25ModelName,
   minimaxH3: minimaxH3ModelName,
+  magi2: magi2ModelName,
   kling4: "Kling 4.0 Image-to-Video",
   klingO3Pro: "Kling O3 Pro",
   klingO34k: "Kling O3 4K",
@@ -609,6 +612,7 @@ const videoModelOptions = [
   videoModelNames.seedance,
   videoModelNames.seedance25,
   videoModelNames.minimaxH3,
+  videoModelNames.magi2,
   videoModelNames.kling4,
   videoModelNames.klingO3Pro,
   videoModelNames.klingO34k,
@@ -1418,6 +1422,7 @@ function buildHealthPayload() {
       imageObjectSelection: true,
       ideogram45: true,
       kling4ImageToVideo: true,
+      magi2: true,
       flux3Max: true,
       kreaModelProviders: true,
       timelineExtractFrame: true,
@@ -7091,6 +7096,7 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
       req.body.generateAudio = true;
     }
 
+    if (selectedVideoModel.provider === "atlas-magi2") return await runMagi2Video(req, res, prompt);
     if (selectedVideoModel.provider === "kling-4") return await runKling4Video(req, res);
 
     if (selectedVideoModel.provider === "fal-flux-3-max") return await runFlux3MaxVideo(req, res);
@@ -8764,6 +8770,28 @@ async function runKlingO3Video(req, res, { prompt, selectedVideoModel, variant =
       fileName: output.fileName
     }
   });
+}
+
+async function runMagi2Video(req, res, prompt) {
+  const key = process.env.ATLAS_API_KEY;
+  requireMagi2Provider(runtimeModelProviderPreferences.veo, key);
+  req.videoStorageFallback = (await verifySeedanceVideoOutput(req.body))?.fallback === true;
+  const { result, submittedPrompt, route, settings } = await generateMagi2(req.body, {
+    key, prompt, isManagedUrl: isLocalAssetUrl, probeDurations: localVideoDurations, generate: atlasMedia.video
+  });
+  const output = await downloadVideo(req, result.remoteVideo.url, `magi-2-${route}`, { stripAudio: !settings.generateAudio });
+  const media = await probeVideoFile(output.filePath);
+  const video = { ...result.remoteVideo, ...media, localUrl: output.publicPath, fileName: output.fileName };
+  await appendHistory({
+    id: result.requestId || randomUUID(), requestId: result.requestId, createdAt: new Date().toISOString(),
+    mediaType: "video", provider: "Atlas Cloud", modelName: magi2ModelName, endpoint: result.endpoint,
+    mode: route, prompt, submittedPrompt, project: projectFromBody(req.body), node: nodeFromBody(req.body),
+    keyIdentity: { fingerprint: providerKeyFingerprint(key) },
+    settings, cost: result.cost, remoteVideo: { ...result.remoteVideo, ...media },
+    localVideo: output.publicPath, outputFileName: output.fileName, outputBytes: output.bytes
+  });
+  return res.json({ requestId: result.requestId, endpoint: result.endpoint, provider: "Atlas Cloud", modelName: magi2ModelName,
+    submittedPrompt, cost: result.cost, video });
 }
 
 async function runKling4Video(req, res) {
@@ -20246,6 +20274,7 @@ function resolveUtilityVideoModel(model) {
 }
 
 function resolveVideoModel(model) {
+  if (isMagi2Model(model)) return { provider: "atlas-magi2", displayName: magi2ModelName, id: "sand-ai/magi-2/text-to-video" };
   if (isKling4Model(model)) return { provider: "kling-4", displayName: videoModelNames.kling4, id: kling4Endpoints.fal };
   if (isFlux3MaxModel(model)) return { provider: "fal-flux-3-max", displayName: videoModelNames.flux3Max, id: "blackforestlabs/flux-3-max/text-to-video" };
   const normalized = String(model || "").toLowerCase();

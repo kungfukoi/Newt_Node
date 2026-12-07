@@ -11,6 +11,7 @@ import {
   fluxVideoUpscaleCreativityOptions,
   fluxVideoUpscaleSafetyToleranceOptions
 } from "./fluxVideoUpscale.js";
+import { magi2ModelName } from "./magi2.js";
 import { minimaxH3ModelName } from "./minimaxH3.js";
 
 export { reve21AspectRatios, reve21ResolutionOptions } from "./reve21.js";
@@ -192,6 +193,7 @@ export const videoModelNames = {
   seedance: "Seedance 2.0",
   seedance25: seedance25ModelName,
   minimaxH3: minimaxH3ModelName,
+  magi2: magi2ModelName,
   kling4: "Kling 4.0 Image-to-Video",
   klingO3Pro: "Kling O3 Pro",
   klingO34k: "Kling O3 4K",
@@ -207,6 +209,7 @@ export const videoModelOptions = [
   videoModelNames.seedance,
   videoModelNames.seedance25,
   videoModelNames.minimaxH3,
+  videoModelNames.magi2,
   videoModelNames.kling4,
   videoModelNames.klingO3Pro,
   videoModelNames.klingO34k,

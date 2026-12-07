@@ -9,7 +9,7 @@ export function nodeSchedulingKey(node, preferences) {
   const model = String(node?.data?.model || "").toLowerCase();
   if (model.includes("seedance")) return routes.seedance;
   if (model.includes("minimax h3")) return routes.minimaxH3 === "local" ? "localGpu" : routes.minimaxH3;
-  if (/veo|gemini omni|kling|flux 3 max|wan 2.7|creatify aurora/.test(model)) return routes.veo;
+  if (/veo|gemini omni|kling|flux 3 max|wan 2.7|creatify aurora|magi-2/.test(model)) return routes.veo;
   if (model.includes("nano banana") || model.includes("imagen")) return routes.imageGeneration;
   if (model.includes("openai image") || model.includes("gpt-image") || model.includes("reve")) return ["atlas", "krea"].includes(routes.imageGeneration) ? routes.imageGeneration : "fal";
   if (["text", "textAgent"].includes(node?.type)) return routes.llm;

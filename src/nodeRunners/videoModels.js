@@ -1,3 +1,4 @@
+import { isMagi2Model, magi2DurationOptions, magi2AspectRatios } from "../magi2.js";
 import { isKling4Model } from "../kling4.js";
 import { findLtxVfxModel, normalizeLtxVfxSettings } from "../ltxVfx.js";
 import { lastOutpaintPreparation } from "../outpaintPreparation.js";
@@ -36,13 +37,13 @@ export function videoModelSupportsFilmDirector(model) {
   const normalized = String(model || "").toLowerCase();
   const isSeedance = normalized.includes("seedance");
   const isKlingO3 = normalized.includes("kling") && (normalized.includes("o3") || normalized.includes("03"));
-  return isSeedance || isKlingO3 || isGeminiOmniModel(model) || isMinimaxH3Model(model);
+  return isSeedance || isKlingO3 || isGeminiOmniModel(model) || isMinimaxH3Model(model) || isMagi2Model(model);
 }
 
 
 export function filmDirectorVideoDuration(model, durationSeconds, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isGeminiOmniModel(model)
+  const options = isMagi2Model(model) ? magi2DurationOptions : isGeminiOmniModel(model)
     ? geminiOmniDurationOptions
     : isSeedance25Model(model)
       ? seedance25DurationOptions.filter((option) => option !== "Auto")
@@ -74,7 +75,7 @@ export function filmDirectorVideoDuration(model, durationSeconds, fallback = "")
 
 export function filmDirectorVideoResolution(model, resolution, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isGeminiOmniModel(model)
+  const options = isMagi2Model(model) ? ["1080p"] : isGeminiOmniModel(model)
     ? geminiOmniResolutionOptions
     : isSeedance25Model(model)
       ? seedance25ResolutionOptions
@@ -97,7 +98,7 @@ export function filmDirectorVideoResolution(model, resolution, fallback = "") {
 
 export function filmDirectorVideoAspectRatio(model, aspectRatio, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isGeminiOmniModel(model)
+  const options = isMagi2Model(model) ? magi2AspectRatios : isGeminiOmniModel(model)
     ? geminiOmniAspectRatioOptions
     : isSeedance25Model(model)
       ? seedance25AspectRatioOptions.filter((option) => option !== "Auto")
@@ -224,8 +225,8 @@ export function buildVideoGenerationRequest({
     characterReferenceLabels,
     referenceVideoUrls,
     referenceVideoLabels,
-    referenceAudioUrls: generateAudio ? referenceAudioUrls : [],
-    referenceAudioLabels: generateAudio ? referenceAudioLabels : [],
+    referenceAudioUrls: (generateAudio || isMagi2Model(node.data.model)) ? referenceAudioUrls : [],
+    referenceAudioLabels: (generateAudio || isMagi2Model(node.data.model)) ? referenceAudioLabels : [],
     filmDirector: effectiveFilmDirector,
     ...(exactDialogueAudio ? { exactDialogueAudio: true, exactDialogueAudioUrl } : {}),
     ...(characterDialogue || filmDirector?.dialogue?.lines?.length ? { characterDialogue: videoCharacterDialogue(characterDialogue || {}, filmDirector?.dialogue) } : {}),

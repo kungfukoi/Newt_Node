@@ -1,3 +1,4 @@
+import { isMagi2Model, buildMagi2AtlasRequest, estimateMagi2Cost } from "./magi2.js";
 import { isKling4Model, buildKling4Request, kling4Endpoints } from "./kling4.js";
 import { validateSeedance25Task } from "./seedance25.js";
 import { validateSeedanceDraft } from "./seedanceDraft.js";
@@ -57,7 +58,7 @@ export function supportsAtlasImageModel(model) {
 }
 
 export function supportsAtlasVideoModel(model) {
-  return isKling4Model(model) || videoModels.has(String(model || "").trim().toLowerCase());
+  return isMagi2Model(model) || isKling4Model(model) || videoModels.has(String(model || "").trim().toLowerCase());
 }
 
 export function buildAtlasImageRequest({
@@ -143,6 +144,7 @@ export function buildAtlasVideoRequest({
   generateAudio = true,
   seed, seedanceTask = "reference", seedanceDraft, outputFormat
 } = {}) {
+  if (isMagi2Model(model)) return buildMagi2AtlasRequest({ prompt, startImage, endImage, images, videos, audios, aspectRatio, duration });
   if (isKling4Model(model)) return buildKling4Request({ prompt, duration: typeof duration === "number" ? `${duration} seconds` : duration, resolution, startFrameUrls: startImage ? [startImage] : [], endFrameUrls: endImage ? [endImage] : [], referenceImageUrls: images, referenceVideoUrls: videos, referenceAudioUrls: audios }, "atlas").input;
   const spec = videoModels.get(String(model || "").trim().toLowerCase());
   if (!spec) fail(`Atlas Cloud does not support ${model || "this video model"}.`);
@@ -226,6 +228,7 @@ export function estimateAtlasImageCost({ model, resolution, referenceCount = 0, 
 }
 
 export function estimateAtlasVideoCost({ model, duration, resolution, referenceImageCount = 0, hasVideoReference = false, endpoint = "" } = {}) {
+  if (isMagi2Model(model)) return estimateMagi2Cost(duration, endpoint);
   const pricingEndpoint = endpoint || (isKling4Model(model) ? kling4Endpoints.atlas : "") || (videoModels.get(String(model).toLowerCase())?.id + (referenceImageCount ? "/reference-to-video" : "/text-to-video"));
   if(pricingEndpoint === "bytedance/seedance-2.0/reference-to-video" || pricingEndpoint?.startsWith("bytedance/seedance-2.5/") || getPricingCatalog().entries?.["atlas:"+pricingEndpoint]) return catalogVideoCost({model:pricingEndpoint,duration,resolution,referenceImageCount,hasVideoReference});
   const seconds = normalizedDuration(duration, isKling4Model(model) ? 3 : 4, 30, 5, true);

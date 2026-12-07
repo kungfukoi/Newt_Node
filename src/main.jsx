@@ -1,3 +1,4 @@
+import { isMagi2Model, magi2DurationOptions, magi2AspectRatios } from "./magi2.js";
 import { isKling4Model, kling4DurationOptions, kling4ResolutionOptions } from "./kling4.js";
 import { startWindowLifecycle } from "./windowLifecycle.js";
 import { connectWindowSession } from "./api/newtApi.js";
@@ -272,7 +273,7 @@ function App() {
     () => videoSettingsForModel(videoModel, modelProviderPreferences),
     [modelProviderPreferences, videoModel]
   );
-  const supportsVideoAudio = isSeedanceVideoModel(videoModel) || isKlingO3VideoModel(videoModel) || isGeminiOmniModel(videoModel);
+  const supportsVideoAudio = isMagi2Model(videoModel) || isSeedanceVideoModel(videoModel) || isKlingO3VideoModel(videoModel) || isGeminiOmniModel(videoModel);
   const supportsVideoEndFrame = !isGeminiOmniModel(videoModel);
   const supportsVideoSeed = isSeedanceVideoModel(videoModel) || isHappyHorseVideoModel(videoModel) || isWan27VideoModel(videoModel) || isMinimaxH3Model(videoModel);
 
@@ -800,7 +801,7 @@ function App() {
 
                 <DurationChip duration={duration} options={activeVideoSettings.durations} onChange={setDuration} />
 
-                <SelectChip value={aspectRatio} options={activeVideoSettings.aspectRatios} onChange={setAspectRatio} />
+                {isMagi2Model(videoModel) && startFrame ? <span className="chip">Source image ratio</span> : <SelectChip value={aspectRatio} options={activeVideoSettings.aspectRatios} onChange={setAspectRatio} />}
 
                 {supportsVideoAudio && (
                   <button className={`chip icon-chip ${generateAudio ? "active" : ""}`} onClick={() => setGenerateAudio((value) => !value)} title="Audio">
@@ -1159,6 +1160,10 @@ function providerAvailabilityFromSettings(settings = {}) {
 }
 
 function videoSettingsForModel(model, modelProviderPreferences = defaultModelProviderPreferences) {
+  if (isMagi2Model(model)) {
+    const durations = magi2DurationOptions.map(durationLabelToValue);
+    return { durations, durationValues: durations, defaultDuration: "5", resolutions: ["1080p"], aspectRatios: magi2AspectRatios };
+  }
   if (isMinimaxH3Model(model)) {
     return {
       durations: minimaxH3DurationOptions.map(durationLabelToValue),

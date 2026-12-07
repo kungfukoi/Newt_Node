@@ -1,3 +1,4 @@
+import { magi2ModelName, isMagi2Model } from "./magi2.js";
 import { kreaEndpoints } from "./kreaApi.js";
 import { ltxVfxModelNames } from "./ltxVfx.js";
 
@@ -31,7 +32,7 @@ const providerModelSupport = Object.freeze({
     google: Object.freeze(["Gemini Omni Flash"]),
     fal: Object.freeze(["MiniMax H3", "FLUX 3 Max", "Gemini Omni Flash", "Kling 4.0 Image-to-Video", "Kling O3 Pro", "Kling O3 4K", "Wan 2.7 Reference-to-Video", "Creatify Aurora"]),
     krea: Object.freeze(["MiniMax H3", "FLUX 3 Max", "Gemini Omni Flash", "Kling O3 Pro", "Kling O3 4K"]),
-    atlas: Object.freeze(["MiniMax H3", "Kling 4.0 Image-to-Video"]),
+    atlas: Object.freeze(["MiniMax H3", "Kling 4.0 Image-to-Video", magi2ModelName]),
     local: Object.freeze(["MiniMax H3 (576P)"])
   }),
   imageGeneration: Object.freeze({
@@ -113,6 +114,9 @@ export function modelProviderOptionState(model, mediaType, preferences = {}, ava
   }
   let provider = normalized[route];
   if (route === "imageGeneration" && provider === "google" && model !== "Nano Banana Pro") provider = "fal";
+  if (mediaType === "video" && isMagi2Model(model) && provider !== "atlas") {
+    return { disabled: true, reason: "Choose Atlas Cloud in Settings > Model Providers > Video Model." };
+  }
   const supported = providerSupportedModels(route, provider).some((candidate) =>
     candidate === model || (provider === "local" && model === "MiniMax H3")
   );

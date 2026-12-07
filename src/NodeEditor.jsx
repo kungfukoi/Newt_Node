@@ -14,6 +14,7 @@ import { storyboardShotListMode, storyboardShotDescription, storyboardShotRows, 
 import { storyboardCameraPersonalities, normalizeStoryboardCameraPersonality, storyboardCameraChoices, storyboardCameraRenderingPrompt } from "./storyboardCinematography.js";
 import CanvasMenuBar from "./components/CanvasMenuBar.jsx";
 import VideoThumbnail from "./components/VideoThumbnail.jsx";
+import { isMagi2Model, magi2AspectRatios, magi2DurationOptions, magi2Limits, magi2Route, normalizeMagi2AspectRatio, normalizeMagi2Duration } from "./magi2.js";
 import { Kling4Controls } from "./components/Kling4Controls.jsx";
 import BatchNodeBody from "./components/BatchNodeBody.jsx";
 import { migrateBatchOutputEdge, batchInputEntries, batchInputEntryCount, batchInputConnections, batchInputPorts, batchMediaType, isBatchConnection, isReferenceBatchKind, batchEntrySource, batchEntryOutputPort, batchChildNode, initializeTextAgentBatches, resolveTextAgentBatchOutputs, standaloneTextAgentPrompt, buildBatchPlan, materializeBatchGraph, representativeBatchIncoming, runBatchEntries } from "./batch.js";
@@ -17160,6 +17161,7 @@ function NodeBody({
   const isFlux3Max = isFlux3MaxModel(node.data.model);
   const isGeminiOmni = isGeminiOmniModel(node.data.model);
   const isMinimaxH3 = isMinimaxH3Model(node.data.model);
+  const isMagi2 = isMagi2Model(node.data.model);
   const minimaxH3Provider = normalizeModelProviderPreferences(modelProviderPreferences).minimaxH3;
   const activeMinimaxH3ResolutionOptions = minimaxH3ResolutionOptionsForProvider(minimaxH3Provider);
   const isSam3Video = isSam3VideoModel(node.data.model);
@@ -17191,6 +17193,13 @@ function NodeBody({
     referenceVideoCount: minimaxH3VideoCount,
     referenceAudioCount: minimaxH3AudioCount
   });
+  const magiRoute = magi2Route({
+    startImage: incoming.startFrameIn?.length,
+    images: { length: minimaxH3ImageCount },
+    videos: { length: minimaxH3VideoCount },
+    audios: { length: minimaxH3AudioCount }
+  });
+  const multimodalLimits = isMagi2 ? magi2Limits : minimaxH3ReferenceLimits;
   const minimaxH3AspectRatioOptions = activeMinimaxH3Route === "reference-to-video"
     ? minimaxH3ReferenceAspectRatioOptions
     : minimaxH3TextAspectRatioOptions;
@@ -17545,7 +17554,7 @@ function NodeBody({
               </button>
             </NodeRow>
           </>
-        ) : isMinimaxH3 ? (
+        ) : (isMinimaxH3 || isMagi2) ? (
           <>
             <NodeRow label="Start Frame" inputPort={settingsOpen ? startFramePort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
               <button className={incoming.startFrameIn?.length ? "connected-field" : ""}>{connectedSummary(incoming.startFrameIn, "Optional image")}</button>
@@ -17554,17 +17563,35 @@ function NodeBody({
               <button className={incoming.endFrameIn?.length ? "connected-field" : ""}>{connectedSummary(incoming.endFrameIn, "Optional image")}</button>
             </NodeRow>
             <NodeRow label="Reference Images" inputPort={settingsOpen ? referenceImagePort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
-              <button className={displayIncoming.referenceImageIn?.length ? "connected-field" : ""}>{`Add Images ( ${minimaxH3ImageCount}/${minimaxH3ReferenceLimits.images} )`}</button>
+              <button className={displayIncoming.referenceImageIn?.length ? "connected-field" : ""}>{`Add Images ( ${minimaxH3ImageCount}/${multimodalLimits.images} )`}</button>
             </NodeRow>
             <NodeRow label="Reference Videos" inputPort={settingsOpen ? referenceVideoPort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
-              <button className={displayIncoming.referenceVideoIn?.length ? "connected-field" : ""}>{`Add Videos ( ${minimaxH3VideoCount}/${minimaxH3ReferenceLimits.videos} )`}</button>
+              <button className={displayIncoming.referenceVideoIn?.length ? "connected-field" : ""}>{`Add Videos ( ${minimaxH3VideoCount}/${multimodalLimits.videos} )`}</button>
             </NodeRow>
             <NodeRow label="Reference Audio" inputPort={settingsOpen ? referenceAudioPort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
-              <button className={displayIncoming.referenceAudioIn?.length ? "connected-field" : ""}>{`Add Audio ( ${minimaxH3AudioCount}/${minimaxH3ReferenceLimits.audios} )`}</button>
+              <button className={displayIncoming.referenceAudioIn?.length ? "connected-field" : ""}>{`Add Audio ( ${minimaxH3AudioCount}/${multimodalLimits.audios} )`}</button>
             </NodeRow>
             <NodeRow label="Character" inputPort={settingsOpen ? characterPort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
               <button className={displayIncoming.characterIn?.length ? "connected-field" : ""}>{connectedSummary(displayIncoming.characterIn, "Optional character")}</button>
             </NodeRow>
+            {isMagi2 ? <>
+              <NodeRow label="Duration">
+                <select aria-label="MAGI-2 duration" value={`${normalizeMagi2Duration(node.data.duration)} seconds`} onChange={(event) => onUpdate(node.id, { duration: event.target.value })}>
+                  {magi2DurationOptions.map(option => <option key={option}>{option}</option>)}
+                </select>
+              </NodeRow>
+              <NodeRow label="Resolution"><span>1080p</span></NodeRow>
+              <NodeRow label="Aspect Ratio">
+                {magiRoute === "image-to-video" ? <span>Source image</span> : (
+                  <select aria-label="MAGI-2 aspect ratio" value={normalizeMagi2AspectRatio(node.data.aspectRatio)} onChange={(event) => onUpdate(node.id, { aspectRatio: event.target.value })}>
+                    {magi2AspectRatios.map(option => <option key={option}>{option}</option>)}
+                  </select>
+                )}
+              </NodeRow>
+              <NodeRow label="Keep Generated Audio">
+                <button aria-label="Keep generated audio" aria-pressed={node.data.generateAudio !== false} className={`node-toggle ${node.data.generateAudio !== false ? "enabled" : ""}`} onClick={() => onUpdate(node.id, { generateAudio: node.data.generateAudio === false })}><span /></button>
+              </NodeRow>
+            </> : <>
             <NodeRow label="Duration">
               <select value={normalizeMinimaxH3DurationLabel(node.data.duration)} onChange={(event) => onUpdate(node.id, { duration: event.target.value })}>
                 {minimaxH3DurationOptions.map((option) => <option key={option}>{option}</option>)}
@@ -17597,6 +17624,7 @@ function NodeBody({
                 <span />
               </button>
             </NodeRow>
+            </>}
           </>
         ) : isKling4 ? (
           <Kling4Controls node={node} provider={normalizeModelProviderPreferences(modelProviderPreferences).veo} settingsOpen={settingsOpen} incoming={incoming}
@@ -17774,6 +17802,7 @@ function NodeBody({
       {isAurora && <small className="upload-status model-status-note">lipsync model</small>}
       {isHappyHorse && <small className="upload-status model-status-note">reference image model</small>}
       {isWan27Reference && <small className="upload-status model-status-note">multi-reference image/video model</small>}
+      {isMagi2 && <small className="upload-status model-status-note">Atlas Cloud · {magiRoute.replaceAll("-", " ")} · native audio</small>}
       {isMinimaxH3 && <small className="upload-status model-status-note">{activeMinimaxH3Route.replaceAll("-", " ")} · native audio</small>}
       {isGeminiOmni && <small className="upload-status model-status-note">Provider selected in Settings · preview</small>}
       {isKlingO3 && <small className="upload-status model-status-note">Director shots compile to {isKlingO34k ? "native 4K " : ""}Kling multi-shot</small>}
@@ -20054,6 +20083,12 @@ function videoModelUnsupportedCharacterMessage(model) {
 }
 
 function videoModelSelectionPatch(data = {}, model) {
+  if (isMagi2Model(model)) {
+    const preserve = isMagi2Model(data.model);
+    return { model, duration: `${preserve ? normalizeMagi2Duration(data.duration) : 5} seconds`,
+      resolution: "1080p", aspectRatio: preserve ? normalizeMagi2AspectRatio(data.aspectRatio) : "16:9",
+      generateAudio: preserve ? data.generateAudio !== false : true, characterVoiceMode: "off" };
+  }
   if (isKling4Model(model)) return kling4SelectionPatch(data);
   if (isFlux3MaxModel(model)) return flux3MaxSelectionPatch(data);
   if (isMinimaxH3Model(model)) {
@@ -23280,7 +23315,7 @@ function connected3DViewUrls(incoming = {}) {
 
 function videoModelRequestForNode({ node, prompt, incoming, incomingByNode, projectId, projectName, workflowContext, index = 0 }) {
   const characterConnections = videoModelSupportsCharacterInput(node.data.model) ? incoming.characterIn : [];
-  const exactDialogue = videoCharacterVoiceMode(node.data) === "dialogue";
+  const exactDialogue = !isMagi2Model(node.data.model) && videoCharacterVoiceMode(node.data) === "dialogue";
   const exactAudioInputs = (incoming.referenceAudioIn || []).filter(({ source }) => ["audio", "audioModel"].includes(source.type));
   const exactDialogueAudioUrl = exactDialogue ? connectedAudioUrls(exactAudioInputs)[0] || "" : "";
 
@@ -23312,7 +23347,7 @@ function videoModelRequestForNode({ node, prompt, incoming, incomingByNode, proj
     characterReferenceUrls: characterReferences.map(item => item.url), characterReferenceLabels: characterReferences.map(item => item.label),
     referenceVideoUrls: referenceVideoItems.map(item => item.url), referenceVideoLabels: referenceVideoItems.map(item => item.label),
     referenceAudioUrls: referenceAudioItems.map(item => item.url), referenceAudioLabels: referenceAudioItems.map(item => item.label),
-    exactDialogueAudioUrl: exactAudioInputs.length === 1 ? exactDialogueAudioUrl : "", exactDialogueAudio: exactDialogue, filmDirector: directorPackageForVideo(directorSource, incomingByNode), characterDialogue: videoCharacterVoiceMode(node.data) === "samples" ? directorDialoguePackage(node.data, incoming.characterIn || [], node.id) : null, outputTargetIndex: String(index + 1) }), ...(fluxFrames !== undefined ? { flux3MaxKeyframes: fluxFrames, referenceImageUrls: [] } : {}) };
+    exactDialogueAudioUrl: exactAudioInputs.length === 1 ? exactDialogueAudioUrl : "", exactDialogueAudio: exactDialogue, filmDirector: directorPackageForVideo(directorSource, incomingByNode), characterDialogue: !isMagi2Model(node.data.model) && videoCharacterVoiceMode(node.data) === "samples" ? directorDialoguePackage(node.data, incoming.characterIn || [], node.id) : null, outputTargetIndex: String(index + 1) }), ...(fluxFrames !== undefined ? { flux3MaxKeyframes: fluxFrames, referenceImageUrls: [] } : {}) };
 }
 
 async function runVideoModelGeneration({ node, prompt, incoming, incomingByNode, projectId, projectName, workflowContext, index, generationGroupId, batchTotal = 1 }) {

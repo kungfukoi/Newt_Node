@@ -1,3 +1,4 @@
+import { isMagi2Model } from "./magi2.js";
 import { videoModelNames, videoModelOptions } from "./modelOptions.js";
 import { isGeminiOmniModel } from "./geminiOmni.js";
 
@@ -6,7 +7,7 @@ export function videoModelSupportsFilmDirector(model = "") {
   const isSeedance = normalized.includes("seedance");
   const isKlingO3 = normalized.includes("kling") && (normalized.includes("o3") || normalized.includes("03"));
   const isMiniMaxH3 = normalized.includes("minimax") && normalized.includes("h3");
-  return isSeedance || isKlingO3 || isMiniMaxH3 || isGeminiOmniModel(model);
+  return isSeedance || isKlingO3 || isMiniMaxH3 || isGeminiOmniModel(model) || isMagi2Model(model);
 }
 
 export const filmDirectorVideoModelOptions = videoModelOptions.filter(videoModelSupportsFilmDirector);

@@ -1,3 +1,4 @@
+import { isMagi2Model } from "../src/magi2.js";
 import {
   buildAtlasImageRequest,
   buildAtlasVideoRequest,
@@ -10,7 +11,7 @@ import { atlasSeedream55LayersEndpoint, estimateAtlasImageCost as catalogImageCo
 
 export function createAtlasMedia({ client, readLocalAsset, imageSize, labelPrompt, prepareVideoSource = null, quoteInput = async () => null }) {
   async function uploadSource(source, key, kind = "", model = "", onReferencePrepared) {
-    let asset = kind === "videos" && typeof prepareVideoSource === "function"
+    let asset = kind === "videos" && !isMagi2Model(model) && typeof prepareVideoSource === "function"
       ? await prepareVideoSource(source)
       : typeof source === "string" ? await readLocalAsset(source) : source;
     if (["images", "start", "end"].includes(kind) && /^Seedance 2\.[05]$/i.test(model) && asset?.buffer) {

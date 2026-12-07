@@ -1,3 +1,4 @@
+import { isMagi2Model, estimateMagi2Cost } from "./magi2.js";
 import { isKling4Model } from "./kling4.js";
 import { isFlux3Model, estimateFlux3Cost } from "./flux3.js";
 import { isNanoBanana21Model, estimateNanoBanana21Cost } from "./nanoBanana21.js";
@@ -62,6 +63,7 @@ export function generationProviderForModel({
 
   if (mediaType === "video") {
     if (normalized.includes("seedance")) return preferences.seedance;
+    if (isMagi2Model(model)) return preferences.veo === "atlas" ? "atlas" : null;
     if (isMinimaxH3Model(model)) return preferences.minimaxH3;
     if (normalized.includes("gemini") && normalized.includes("omni")) return preferences.veo;
     if (isKling4Model(model)) return providerSupportedModels("veo", preferences.veo).includes(model) ? preferences.veo : null;
@@ -165,7 +167,9 @@ export function estimateVideoRunCost({
   if (seconds === null) return null;
   let unitCost = null;
 
-  if (model === "Seedance 2.0" || isSeedance25Model(model)) {
+  if (isMagi2Model(model)) {
+    unitCost = provider === "atlas" ? estimateMagi2Cost(seconds).amountUsd : null;
+  } else if (model === "Seedance 2.0" || isSeedance25Model(model)) {
     if (provider === "atlas") {
       unitCost = estimateAtlasVideoCost({ model, duration: seconds, resolution, referenceImageCount, hasVideoReference }).amountUsd;
     } else if (provider === "krea") {

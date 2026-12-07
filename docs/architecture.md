@@ -248,6 +248,8 @@ Image Generation can explicitly select Krea using the existing `src/kreaApi.js` 
 
 The general Video Model provider replaces the Veo/Google Video selector while retaining the persisted `veo` key and existing saved choice. Its Fal route supports Gemini Omni, Kling O3 Pro/4K, Wan 2.7 Reference-to-Video, and Creatify Aurora; Krea supports Gemini Omni generation and Kling; Google supports Gemini Omni. Unsupported model/provider pairs and missing selected keys fail before submission. Gemini video-reference edits use the selected Fal or Google route; Krea rejects them. Seedance retains its dedicated category. MiniMax H3 now follows Video Model (Fal/Krea/Atlas/Local); the legacy minimaxH3 setting is normalized to the persisted veo choice. A legacy H3-only setting migrates into veo. The separate H3 selector is removed. Krea also supports FLUX 3 Max with the shared validated text/keyframe schema.
 
+MAGI-2 uses the general Video Model provider preference set to Atlas Cloud. Its focused request builder selects text, start/end frames, or mixed image/video/audio references and validates them before Atlas upload. It uses the normal foreground progress, managed output, and History/Stats path; the Seedance-specific job recovery and dialogue preparation do not apply. Atlas always generates audio; Newt can strip it from the local result. The published rate is $0.08 per output second.
+
 The normal remote-generation path is:
 
 1. `NodeEditor.jsx` gathers connected, referenced, and local node inputs.
