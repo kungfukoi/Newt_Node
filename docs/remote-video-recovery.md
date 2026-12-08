@@ -26,6 +26,8 @@ This cannot guarantee provider completion, and it cannot retrospectively recover
 
 ### Resolve An Uncertain Submission
 
+Submission start and confirmed provider acceptance are separate timestamps. An unknown submission has no acceptance timestamp. A failed recovery lookup records its own diagnostic and keeps the original submission error visible, including after a restart.
+
 Expand the affected run's **Needs attention** row inside the Video Model node, open its provider link, and confirm that you checked the original provider run. Then choose one of these actions:
 
 An Atlas submission timeout (HTTP 504) can leave the prediction ID unknown. Newt displays the timeout and holds the run for verification in Atlas task history. A matching prediction ID included in the submission response is retained for polling. An HTTP trace ID cannot be used as a prediction ID.

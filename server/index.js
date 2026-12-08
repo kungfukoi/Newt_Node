@@ -42,7 +42,7 @@ import { wanOutpaintPrompt, wanOutpaintNegativePrompt } from "../src/wanOutpaint
 import { registerVideoOutpaintPromptRoute } from "./routes/videoOutpaintPrompt.js";
 import { createOutpaintFramePresence } from "./outpaint-frame-presence.js";
 import { createSeedanceDraftStore, registerSeedanceDraftRoutes } from "./seedance-drafts.js";
-import { validateSeedanceDraft, seedanceDraftCost, seedanceDraftProviderName, seedanceDraftPairStem, seedanceDraftSuffix } from "../src/seedanceDraft.js";
+import { validateSeedanceDraft, seedanceDraftCost, seedanceDraftProviderName, seedanceDraftSuffix } from "../src/seedanceDraft.js";
 import { createSingleSubmissionFalClient } from "./fal-single-submission.js";
 import { validateSeedance25Task, validateSeedance25EditDuration, validateSeedance25ReferenceTags } from "../src/seedance25.js";
 import { extendSeedanceVideo } from "./seedance-extend.js";
@@ -81,8 +81,8 @@ import multer from "multer";
 import { isLocalVideoUpload, localVideoUploadLimits, standardUploadLimits } from "./upload-config.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { createWriteStream, existsSync, statSync } from "node:fs";
+import { appendFile, copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants as fsConstants, createWriteStream, existsSync, statSync } from "node:fs";
 import { File } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -199,8 +199,10 @@ import {
 import {
   createOutputTargetAsset,
   externalOutputFilePathFromPublicPath,
-  previewOutputTargetAsset
+  previewOutputTargetAsset,
+  reserveUniqueOutputTargetFileName
 } from "./outputTargets.js";
+import { outputFileClaimMiddleware, withOutputFileClaims } from "./output-file-claims.js";
 import { buildOutputExportFfmpegArgs, outputExportRequiresConversion, originalSourceExport } from "./output-export.js";
 import { normalizeOutputExportFormat, outputExportExtension, outputExportMimeType } from "../src/outputExport.js";
 import {
@@ -815,7 +817,8 @@ const app = express();
 const imageGenerationRequestLimiter = createRequestConcurrencyLimiter(imageGenerationConcurrency);
 const runtimeThumbnailRequestLimiter = createRequestConcurrencyLimiter(2);
 const runtimeVideoPreviewWork = createAsyncWorkLimiter(1);
-const queueMediaPersistence = createAsyncWorkLimiter(mediaPersistenceConcurrency);
+const limitMediaPersistence = createAsyncWorkLimiter(mediaPersistenceConcurrency);
+const queueMediaPersistence = task => limitMediaPersistence(() => withOutputFileClaims(task));
 
 await Promise.all([
   mkdir(uploadsDir, { recursive: true }),
@@ -852,8 +855,8 @@ const remoteVideoJobs = await createRemoteVideoJobs({
     },
     extractKreaVideo: extractKreaJobResultUrl
   }),
-  finalize: finalizeSeedanceVideo,
-  importResult: importSeedanceResult
+  finalize: (...args) => withOutputFileClaims(() => finalizeSeedanceVideo(...args)),
+  importResult: (...args) => withOutputFileClaims(() => importSeedanceResult(...args))
 });
 const runtimeDiagnostics = createRuntimeDiagnostics({
   version: appVersion,
@@ -884,6 +887,7 @@ const localVideoUpload = multer({
 });
 
 app.use(cors());
+app.use("/api", outputFileClaimMiddleware);
 installJsonParsers(app);
 registerUiStateRoutes(app, { dataDir });
 registerWindowLifecycle(app);
@@ -1585,7 +1589,8 @@ function createRequestConcurrencyLimiter(maxConcurrent = 3) {
   return (_req, res, next) => {
     res.setHeader("X-NewtNode-Image-Concurrency", String(limit));
     res.setHeader("X-NewtNode-Queue-Position", String(queue.length));
-    queue.push({ res, next });
+    // Draining can run in a previous request's finish callback.
+    queue.push({ res, next: AsyncLocalStorage.bind(next) });
     drain();
   };
 }
@@ -1610,7 +1615,7 @@ function createAsyncWorkLimiter(maxConcurrent = 2) {
   }
 
   return (task) => new Promise((resolve, reject) => {
-    queue.push({ task, resolve, reject });
+    queue.push({ task: AsyncLocalStorage.bind(task), resolve, reject });
     drain();
   });
 }
@@ -11363,7 +11368,11 @@ async function saveLtxVfxOutput(req, url, model, spec, group) {
     const temporaryPath = `${output.filePath}.part-${randomUUID()}`;
     try {
       const size = await downloadLtxVfxFile(url, temporaryPath);
-      await rename(temporaryPath, output.filePath);
+      try { await link(temporaryPath, output.filePath); }
+      catch (error) {
+        if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV"].includes(error.code)) throw error;
+        await copyFile(temporaryPath, output.filePath, fsConstants.COPYFILE_EXCL);
+      }
       return { ...output, bytes: size };
     } finally {
       await rm(temporaryPath, { force: true }).catch(() => {});
@@ -16251,20 +16260,7 @@ async function uniqueManagedFileName(targetDir, preferredBaseName, kind, extensi
     const generated = uniqueOutputFileName(kind, safeExtension);
     return path.parse(generated).name + draftSuffix + safeExtension;
   }
-  const baseName = draft ? seedanceDraftPairStem(preferredBaseName + safeExtension) || "output" : preferredBaseName;
-
-  for (let index = 0; index < 500; index += 1) {
-    const suffix = index === 0 ? "" : `-${index + 1}`;
-    const candidate = `${baseName}${suffix}${draftSuffix}${safeExtension}`;
-    try {
-      await stat(path.join(targetDir, candidate));
-    } catch (error) {
-      if (error?.code === "ENOENT") return candidate;
-      throw error;
-    }
-  }
-
-  return `${baseName}-${randomUUID().slice(0, 8)}${draftSuffix}${safeExtension}`;
+  return reserveUniqueOutputTargetFileName(targetDir, preferredBaseName + safeExtension, { draft });
 }
 
 function safeOutputFileBaseName(value) {

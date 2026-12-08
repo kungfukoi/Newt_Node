@@ -1,12 +1,13 @@
 import path from "node:path";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { rebaseOutputPathToProjectOutputs } from "../src/outputPaths.js";
 import { seedanceDraftPairStem, seedanceDraftSuffix } from "../src/seedanceDraft.js";
 
+import { checkOutputFile } from "./output-file-claims.js";
+
 export const defaultExternalOutputsPrefix = "/external-outputs";
-const reservedOutputFilePaths = new Map();
-const outputReservationLifetimeMs = 5 * 60 * 1000;
+const outputTokens = /\$(source_node_name|output_node_name|output_node|workflow_name|node_name|filename|node|date|time|index)(?=$|[^A-Za-z0-9])/g;
 
 export async function createOutputTargetAsset(body = {}, kind = "output", extension = "", preferredBaseNameOrOptions = "", maybeOptions = {}) {
   return resolveOutputTargetAsset(body, kind, extension, preferredBaseNameOrOptions, maybeOptions, true);
@@ -35,7 +36,7 @@ async function resolveOutputTargetAsset(body = {}, kind = "output", extension = 
   const extensionWithDot = normalizedOutputExtension(extension || path.extname(String(kind || "")) || ".bin");
   const fileNameTemplate = String(body.outputTargetFileName || body.outputFileName || "").trim() || "$node_$date_$time";
   const draft = body.seedanceDraftOutput === true;
-  const hasIndexToken = outputTemplateHasIndexToken(rawDirectory) || outputTemplateHasIndexToken(fileNameTemplate);
+  const hasIndexToken = outputTemplateHasIndexToken(rawDirectory) || (!body.seedanceFinishedFileName && outputTemplateHasIndexToken(fileNameTemplate));
 
   if (hasIndexToken) {
     return reserveIndexedOutputTarget({
@@ -134,7 +135,7 @@ function outputTokenContext(body = {}, now = new Date(), outputIndex = 1) {
 
 function expandOutputTokens(value, tokenContext = {}) {
   return String(value || "").replace(
-    /\$(source_node_name|output_node_name|output_node|workflow_name|node_name|filename|node|date|time|index)(?=$|[^A-Za-z0-9])/g,
+    outputTokens,
     (_match, token) => tokenContext[token] || ""
   );
 }
@@ -204,10 +205,10 @@ function normalizedOutputExtension(extension) {
 }
 
 function outputTemplateHasIndexToken(template) {
-  return /\$index\b/.test(String(template || ""));
+  return Array.from(String(template || "").matchAll(outputTokens)).some(match => match[1] === "index");
 }
 
-async function reserveUniqueOutputTargetFileName(directory, fileName, { reserveFile = true, draft = false } = {}) {
+export async function reserveUniqueOutputTargetFileName(directory, fileName, { reserveFile = true, draft = false } = {}) {
   const parsed = path.parse(fileName || "output.bin");
   const base = (draft ? seedanceDraftPairStem(fileName) : parsed.name) || "output";
   const extension = parsed.ext || ".bin";
@@ -228,53 +229,10 @@ async function reserveUniqueOutputTargetFileName(directory, fileName, { reserveF
 async function resolveNamedOutputCandidate(directory, fileName, reserveFile, draft) {
   const extension = path.extname(fileName);
   const stem = draft ? seedanceDraftPairStem(fileName) || "output" : "";
-  if (draft) await resolveOutputFileCandidate(path.join(directory, stem + extension), false);
+  if (draft) await checkOutputFile(path.join(directory, stem + extension), false);
   const filePath = path.join(directory, draft ? stem + seedanceDraftSuffix + extension : fileName);
-  await resolveOutputFileCandidate(filePath, reserveFile);
+  await checkOutputFile(filePath, reserveFile);
   return filePath;
-}
-
-async function resolveOutputFileCandidate(filePath, reserveFile = true) {
-  if (reserveFile) {
-    await reserveOutputFile(filePath);
-    return;
-  }
-
-  try {
-    await stat(filePath);
-    const error = new Error("Output file already exists.");
-    error.code = "EEXIST";
-    throw error;
-  } catch (error) {
-    if (error?.code === "ENOENT") return;
-    throw error;
-  }
-}
-
-async function reserveOutputFile(filePath) {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const reservationKey = path.resolve(filePath).toLowerCase();
-  const reservationExpiresAt = reservedOutputFilePaths.get(reservationKey) || 0;
-  if (reservationExpiresAt > Date.now()) {
-    const error = new Error("Output file already exists.");
-    error.code = "EEXIST";
-    throw error;
-  }
-
-  // Claim before awaiting filesystem checks: concurrent windows must not both
-  // observe a missing file and reserve the same path.
-  reservedOutputFilePaths.set(reservationKey, Date.now() + outputReservationLifetimeMs);
-  try {
-    await stat(filePath);
-    const error = new Error("Output file already exists.");
-    error.code = "EEXIST";
-    throw error;
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      reservedOutputFilePaths.delete(reservationKey);
-      throw error;
-    }
-  }
 }
 
 function outputHttpError(status, message) {

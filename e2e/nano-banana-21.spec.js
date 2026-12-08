@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openFixture } from "./helpers.mjs";
+import { openFixture, selectSourceDraft } from "./helpers.mjs";
 
 for (const type of ["imageModel", "character", "coverage", "autoAspect", "storyboard", "explore"]) {
   test(`Nano Banana 2.1 remains selected in ${type} after reopening`, async ({ page }) => {
@@ -35,6 +35,7 @@ test("saved editor preference opens Nano Banana 2.1 in the shared model picker",
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Nano Banana 2.1", exact: true }).click();
+  await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue("Nano Banana 2.1");
   await editor.getByLabel("Edit prompt").fill("Make the sky blue");

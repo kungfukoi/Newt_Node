@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import sharp from "sharp";
-import { openFixture } from "./helpers.mjs";
+import { openFixture, selectSourceDraft } from "./helpers.mjs";
 
 const masks = [
   { id: "left", width: 10, height: 10, runs: [21, 2, 31, 2], area: 4 },
@@ -14,6 +14,7 @@ async function openEditor(page, falKeyConfigured = true) {
   const fixture = await openFixture(page, { count: 1, settings: { falKeyConfigured, userPreferences: { imageEditorModel: "Flux 3" } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   return { ...fixture, editor: page.getByRole("dialog", { name: "Image Edit", exact: true }) };
 }
 const alpha = (canvas, x, y) => canvas.evaluate((element, p) => element.getContext("2d").getImageData(Math.floor(element.width * p.x), Math.floor(element.height * p.y), 1, 1).data[3], { x, y });
@@ -121,6 +122,7 @@ test("saved selection and moved box restore after closing without rescanning", a
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(editor).toHaveCount(0);
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   await expect(editor.getByText("Saved selections and boxes restored.")).toBeVisible();
   await expect(editor.getByLabel("Edit prompt")).toHaveValue("Make the jacket green");
   await expect.poll(() => alpha(editor.getByLabel("Selection canvas"), .2, .3)).toBe(255);
@@ -132,6 +134,7 @@ test("saved selection and moved box restore after closing without rescanning", a
   await expect.poll(() => state.marks.find(mark => mark.layer === "boxes")?.target.x).toBe(.65);
   await expect(editor).toHaveCount(0);
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   await expect(editor.getByText("Saved selections and boxes restored.")).toBeVisible();
   await editor.getByRole("button", { name: "Boxes", exact: true }).click();
   await expect(editor.getByLabel("Translate X (%)", { exact: true })).toHaveValue("65");
@@ -342,6 +345,7 @@ test("saved objects survive Continue Editing, reopen, and explicit rescan withou
   await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
   // Reopen the original: its saved map remains distinct from the edited scan.
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   await expect(editor.getByText("Saved scan restored", { exact: false })).toBeVisible();
   await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
   await move(page, editor, .2, .3, true);
@@ -359,6 +363,7 @@ test("a saved scan works without Fal credentials", async ({ page }) => {
   // Remount so restoration reads the persisted scan with no provider enabled.
   await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   await expect(editor.getByText("Saved scan restored", { exact: false })).toBeVisible();
   await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
   await move(page, editor, .2, .3, true);

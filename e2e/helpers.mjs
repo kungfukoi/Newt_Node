@@ -116,3 +116,10 @@ export async function wireAttachmentErrors(page, edges) {
     return { id: edge.id, start: Math.hypot(start.x - a.right, start.y - a.y - a.height / 2), end: Math.hypot(end.x - b.left, end.y - b.y - b.height / 2) };
   }), edges);
 }
+
+// Direct image-edit journeys exercise the source draft. The editor opens on the layer stack.
+export async function selectSourceDraft(page) {
+  const layers = page.getByRole("dialog", { name: "Image Edit", exact: true }).getByRole("combobox", { name: "Layers", exact: true });
+  await expect(layers).toHaveValue(/^stack:/);
+  await layers.selectOption({ label: "Current draft" });
+}

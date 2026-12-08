@@ -350,7 +350,7 @@ try {
   assert.match(initialSettings.historyRecoveryNotice, /restored/);
   assert.equal(Object.hasOwn(initialSettings.userPreferences, "showPresetPanel"), false);
   assert.equal(Object.hasOwn(initialSettings.userPreferences, "showPriceSnapshot"), false);
-  assert.equal(initialSettings.userPreferences.textAgentModel, "sol");
+  assert.equal(initialSettings.userPreferences.textAgentModel, "astra");
   assert.equal(initialSettings.repository, "https://github.com/kungfukoi/Newt_Node.git");
   assert.equal(initialSettings.branch, "main");
   assert.equal(initialSettings.branchStatus.state, "archive-install");
@@ -612,6 +612,17 @@ try {
     outputTargetPath: path.join(sandbox, "seedance-manual")
   })).json();
   assert.equal(manualDraftDelivery.output.fileName, "Scene 04.mp4");
+  const indexedExport = {
+    sourceUrl: "/outputs/clip.mp4", sourceFileName: "clip.mp4", mediaType: "video",
+    outputTargetPath: path.join(sandbox, "indexed-delivery"), outputTargetFileName: "shot_$index_final"
+  };
+  for (const name of ["shot_01_final.mp4", "shot_02_final.mp4"]) {
+    const { preview } = await (await request("/api/node/preview-output", indexedExport)).json();
+    const { output } = await (await request("/api/node/save-output", indexedExport)).json();
+    assert.equal(preview.fileName, name);
+    assert.equal(output.fileName, name);
+    assert.equal(await hashMaster(output.filePath), await hashMaster(path.join(sandbox, "outputs", "clip.mp4")));
+  }
   assert.equal(await hashMaster(manualDraftDelivery.output.filePath), await hashMaster(seedanceHdPath), "Run Output must copy the selected finished Seedance clip");
   await promisify(execFile)(ffmpeg, ["-y", "-i", path.join(sandbox, "outputs", "clip.mp4"), "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", path.join(sandbox, "outputs", "original.mov")], { windowsHide: true, timeout: 30000 });
   const movPreviewUrl = api + "/api/video-preview?url=" + encodeURIComponent("/outputs/original.mov");

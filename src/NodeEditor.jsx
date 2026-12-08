@@ -2311,7 +2311,9 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const targetCanvasId = activeCanvasId;
     const addImportedNode = (images = []) => {
       if (currentVideoScopeRef.current !== scope) {
-        setSaveStatus("Project changed while copying Mood Board images. Return to the project and add the board again.");
+        const message = "Project changed while copying Mood Board images. Return to the project and add the board again.";
+        setSaveStatus(message);
+        libraryRequest.reject?.(new Error(message));
         return;
       }
       const data = createNodeData(kind, kind === "style" ? "Style" : "Mood Board", count);
@@ -2326,6 +2328,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       setNodes(current => [...current, node]);
       setSelectedNodeIds([node.id]); recordFeatureUsage(kind, "add");
       setSaveStatus(`Added ${kind === "style" ? "Style" : "Mood Board"} from Looks`);
+      libraryRequest.resolve?.();
     };
     if (kind === "style") addImportedNode();
     else {
@@ -2334,7 +2337,11 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         workflowContext: context, maxImages: maxTransferImages,
         uploadAsset: form => nodeApi.uploadAsset(form),
         fetchImage: url => fetch(styleLibraryApi.catalogAssetUrl(url))
-      }).then(addImportedNode).catch(error => setSaveStatus(error.message || "Could not copy Mood Board images into the project."));
+      }).then(addImportedNode).catch(error => {
+        const message = error.message || "Could not copy Mood Board images into the project.";
+        setSaveStatus(message);
+        libraryRequest.reject?.(new Error(message));
+      });
     }
     onLibraryRequestConsumed?.();
   }, [active, libraryRequest]);

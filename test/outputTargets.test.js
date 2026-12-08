@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { withOutputFileClaims } from "../server/output-file-claims.js";
 import {
   createOutputTargetAsset,
   externalOutputFilePathFromPublicPath,
@@ -18,6 +21,47 @@ async function withTempOutputDir(callback) {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test("preview honors a live claim, and failed operations release unpublished names", async () => {
+  await withTempOutputDir(async directory => {
+    const body = { outputTargetPath: directory, outputTargetFileName: "take" };
+    await assert.rejects(withOutputFileClaims(async () => {
+      await createOutputTargetAsset(body, "video", ".mp4");
+      assert.equal((await previewOutputTargetAsset(body, "video", ".mp4")).fileName, "take-2.mp4");
+      throw new Error("cancelled");
+    }), /cancelled/);
+    assert.equal((await previewOutputTargetAsset(body, "video", ".mp4")).fileName, "take.mp4");
+  });
+});
+
+test("independent writers retain their names until completion or process exit", async () => {
+  await withTempOutputDir(async directory => {
+    const moduleUrl = new URL("../server/outputTargets.js", import.meta.url).href;
+    const body = { outputTargetPath: directory, outputTargetFileName: "shot_$index_final" };
+    const code = `
+      import { createOutputTargetAsset } from ${JSON.stringify(moduleUrl)};
+      const result = await createOutputTargetAsset(${JSON.stringify(body)}, "video", ".mp4");
+      process.stdout.write(result.fileName);
+      process.stdin.resume();
+    `;
+    const writer = spawn(process.execPath, ["--input-type=module", "-e", code], { windowsHide: true });
+    const exited = once(writer, "exit");
+    try {
+      const [name] = await Promise.race([once(writer.stdout, "data"), exited.then(() => { throw new Error("Writer exited before claiming its file"); })]);
+      assert.equal(name.toString(), "shot_01_final.mp4");
+      await withOutputFileClaims(async () => {
+        assert.equal((await previewOutputTargetAsset(body, "video", ".mp4")).fileName, "shot_02_final.mp4");
+        const second = await createOutputTargetAsset(body, "video", ".mp4");
+        assert.equal(second.fileName, "shot_02_final.mp4");
+        await writeFile(second.filePath, "second");
+      });
+    } finally { writer.kill(); await exited; }
+    await withOutputFileClaims(async () => {
+      const recovered = await createOutputTargetAsset(body, "video", ".mp4");
+      assert.equal(recovered.fileName, "shot_01_final.mp4");
+    });
+  });
+});
 
 test("simultaneous window exports reserve distinct filenames in a shared output directory", async () => {
   await withTempOutputDir(async directory => {

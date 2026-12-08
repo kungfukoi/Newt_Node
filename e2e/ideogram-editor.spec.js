@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openFixture } from "./helpers.mjs";
+import { openFixture, selectSourceDraft } from "./helpers.mjs";
 
 test("Settings saves the editor model and exposes Krea image routing", async ({ page }, testInfo) => {
   const { errors } = await openFixture(page, { count: 1 });
@@ -43,6 +43,7 @@ test("saved editor preference opens Ideogram in the shared model picker", async 
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Ideogram 4.5", exact: true }).click();
+  await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByText("Ideogram 4.5 Precise Edit", { exact: false })).toBeVisible();
   await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue("Ideogram 4.5");

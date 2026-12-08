@@ -210,7 +210,11 @@ function App() {
   React.useEffect(() => { if (workspaceMode === "library") setLibraryLoaded(true); }, [workspaceMode]);
   function createFromLibrary(kind, value) {
     setNodeWorkspaceLoaded(true);
-    setLibraryRequest({ id: crypto.randomUUID(), kind, value });
+    const id = crypto.randomUUID();
+    if (kind === "transfer") {
+      return new Promise((resolve, reject) => setLibraryRequest({ id, kind, value, resolve, reject }));
+    }
+    setLibraryRequest({ id, kind, value });
   }
   const nodeStatusInfo = normalizeNodeStatus(nodeStatus);
   const enabledImageOptions = React.useMemo(() => enabledImageModelOptions(modelPreferences), [modelPreferences]);

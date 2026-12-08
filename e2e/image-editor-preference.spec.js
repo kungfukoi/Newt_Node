@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openFixture } from "./helpers.mjs";
+import { openFixture, selectSourceDraft } from "./helpers.mjs";
 
 async function editorFixture(page) {
   await page.addInitScript(() => sessionStorage.setItem("seedance-node-editor-draft-v1", JSON.stringify({
@@ -9,6 +9,7 @@ async function editorFixture(page) {
   const fixture = await openFixture(page, { count: 1, settings: { falKeyConfigured: true, userPreferences: { imageEditorModel: "Flux 3" } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await page.route("**/api/node/image-objects", route => route.fulfill({ json: { masks: [{ id: "object", width: 10, height: 10, runs: [21, 2, 31, 2], area: 4 }] } }));
   await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
@@ -71,6 +72,7 @@ test("header and User Preferences share immediate persisted changes and preserve
   await page.getByRole("button", { name: "Nodes", exact: true }).click();
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   await expect(picker).toHaveValue("Flux 3");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(picker).toBeVisible();

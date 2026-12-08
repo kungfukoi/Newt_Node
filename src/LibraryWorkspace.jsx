@@ -492,8 +492,9 @@ export default function LibraryWorkspace({ active = true, onCreateMoodBoard, onC
       const examples=collectionExamples(local).slice(0,6);
       if(!examples.length)throw new Error("This look has no reference images to use in a mood board.");
       const prompt=styles.map(style=>portableStylePrompt(style.styleAnalysis?.stylePrompt||style.prompt)||style.notes).filter(Boolean).join("\n\n");
-      onCreateMoodBoard({name:styles.length===1?`${styles[0].name} mood board`:"Style mood board",examples,prompt});
       setNotice("Copying Mood Board images into the project.");
+      await onCreateMoodBoard({name:styles.length===1?`${styles[0].name} mood board`:"Style mood board",examples,prompt});
+      setNotice("Created Mood Board in Nodes.");
     });
   }
   return <div className="library-workspace stylebuilder-workspace">

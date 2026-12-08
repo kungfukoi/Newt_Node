@@ -62,10 +62,17 @@ test("StyleRef supplies the catalog, palette and managed imports while preservin
   await expect(details.getByLabel("Style description",{exact:true})).toContainText("Transparent watercolor washes");
   await expect(details.getByLabel("Style description",{exact:true})).not.toContainText("Preserve the");
   await expect(details.getByLabel("Catalog prompt",{exact:true})).toContainText("Translucent warm washes");
-  await details.getByRole("button",{name:"Create Mood Board node",exact:true}).click();
+  const boardButton = details.getByRole("button",{name:"Create Mood Board node",exact:true});
+  const failUpload = route => route.fulfill({status:503, json:{error:"Test import unavailable"}});
+  await page.route("**/api/node/upload-asset", failUpload);
+  await boardButton.click();
+  await expect(details.getByRole("alert")).toContainText("Test import unavailable");
+  await page.unroute("**/api/node/upload-asset", failUpload);
+  await boardButton.click();
   await expect(details.getByRole("status")).toContainText("Created Mood Board");
   await details.getByRole("button",{name:"Close style details",exact:true}).click();
   await page.getByRole("button",{name:"Nodes",exact:true}).click();
+  await expect(page.locator('[data-node-card-id^="transfer-"]')).toHaveCount(1);
   await expect(page.locator(".custom-palette-preview")).toHaveAttribute("data-full-resolution-url","/outputs/e2e/style-1.png");
   await page.getByRole("button",{name:"Looks",exact:true}).click();
   const onlineDetailRequests=detailRequests;

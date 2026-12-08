@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openFixture } from "./helpers.mjs";
+import { openFixture, selectSourceDraft } from "./helpers.mjs";
 test("saved editor preference opens Flux 3 in the shared model picker", async ({ page }, testInfo) => {
   await page.addInitScript(() => sessionStorage.setItem("seedance-node-editor-draft-v1", JSON.stringify({
     nodes: [{ id: "edit-source", type: "image", x: 30, y: 30, data: { title: "Edit source", resultUrl: "/outputs/e2e/landscape.png", fileName: "landscape.png", status: "complete" } }],
@@ -14,6 +14,7 @@ test("saved editor preference opens Flux 3 in the shared model picker", async ({
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue("Flux 3");
   await editor.getByLabel("Edit prompt").fill("Make the sky blue");
