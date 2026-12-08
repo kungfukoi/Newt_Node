@@ -33,6 +33,9 @@ export default defineConfig({
             moduleId.includes("/node_modules/react-dom/") ||
             moduleId.includes("/node_modules/scheduler/")
           ) return "vendor-react";
+          // Draft recovery needs this codec at startup, not the 3D engine.
+          // Keep it shared with Three's loaders without preloading their chunk.
+          if (moduleId.endsWith("/node_modules/three/examples/jsm/libs/fflate.module.js")) return "vendor-draft-codec";
           if (moduleId.includes("/three/")) return "vendor-three";
           if (moduleId.includes("/lucide-react/") || moduleId.includes("/lucide-static/")) return "vendor-icons";
           return "vendor";

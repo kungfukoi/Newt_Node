@@ -22,6 +22,10 @@ npm run bundle:report
 
 `bundle:report` classifies assets referenced by `dist/index.html` as the initial shell and everything else as lazy/generated. It reports raw and gzip sizes.
 
+### Startup: verify the 3D boundary
+
+The browser draft codec is bundled separately from `vendor-three`. Legacy `newtDraftGzipV1` backups still decode synchronously; the separate codec chunk also serves the 3D loaders without duplicating it. Leave the 3D engine behind `loadThreeRuntime()`: a normal startup and a canvas without a 3D viewport should not request `vendor-three`. A canvas that opens directly onto a 3D viewport can request it immediately. The production-browser tests in `e2e/startup-three.spec.js` cover both paths.
+
 With the dev server running, smoke the browser shell and API health route:
 
 Windows PowerShell:
