@@ -13165,6 +13165,8 @@ async function runWindowsDialogHelper({ mode, title = "NewtNode", defaultPath = 
   }
 
   windowsDialogInFlight = true;
+  const finishDiagnostic = runtimeDiagnostics.beginWindowsDialog(mode);
+  let outcome = "failed";
   const token = randomUUID();
   const resultPath = path.join(tmpdir(), `newtnode-dialog-${token}.txt`);
   const errorPath = `${resultPath}.error`;
@@ -13180,18 +13182,22 @@ async function runWindowsDialogHelper({ mode, title = "NewtNode", defaultPath = 
       canceled.code = "DIALOG_CANCELED";
       throw canceled;
     }
+    outcome = "selected";
     return selectedPath;
   } catch (error) {
     if (error?.code === 2 || error?.code === "DIALOG_CANCELED") {
+      outcome = "canceled";
       const canceled = new Error("File selection canceled.");
       canceled.code = "DIALOG_CANCELED";
       throw canceled;
     }
     const helperDetail = String(await readFile(errorPath, "utf8").catch(() => "")).trim();
+    if (error?.killed) outcome = "timed-out";
     const nextError = new Error(helperDetail || (error?.killed ? "Windows file dialog timed out." : error?.message) || "Windows file dialog failed.");
     nextError.code = error?.killed ? "DIALOG_TIMEOUT" : error?.code || "DIALOG_FAILED";
     throw nextError;
   } finally {
+    finishDiagnostic(outcome);
     windowsDialogInFlight = false;
     await Promise.all([
       rm(resultPath, { force: true }).catch(() => {}),

@@ -445,6 +445,11 @@ try {
   assert.ok((await poster.arrayBuffer()).byteLength > 1000);
   const diagnostics = await (await request("/api/system/performance-diagnostics", { enabled: true })).json();
   assert.equal(diagnostics.enabled, true);
+  if (process.platform === "win32") {
+    assert.deepEqual(diagnostics.work.windowsPicker, { active: null, last: null });
+  } else {
+    assert.equal(diagnostics.work.windowsPicker, undefined);
+  }
   const saved = await (await request("/api/saved-workflows", {
     id: "smoke-project", name: "Smoke", nodes: [{ id: "board", type: "storyboard", data: { storyboardFrames: [{ id: "panel", number: 1, protected: true, resultUrl: "/outputs/panel.png", versions: [{ resultUrl: "/outputs/panel.png", prompt: "Original direction", savedAt: 1 }] }] } }], edges: [], packageParentPath: path.join(sandbox, "packages")
   })).json();

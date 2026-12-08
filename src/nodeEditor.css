@@ -1192,6 +1192,22 @@
   width: min(520px, 72vw);
 }
 
+.canvas-save-picker-notice {
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  right: 12px;
+  max-width: min(360px, 80%);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #887443;
+  border-radius: 6px;
+  background: #27241c;
+  color: #ffe29c;
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .node-canvas {
   grid-row: 1;
   position: relative;

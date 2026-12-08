@@ -61,6 +61,8 @@ export function useWorkflowPersistence({
   const [projects, setProjects] = React.useState([]);
   const [localWorkflowFileName, setLocalWorkflowFileName] = React.useState("");
   const [saveStatus, setSaveStatus] = React.useState("");
+  const [savePickerNotice, setSavePickerNotice] = React.useState("");
+  const savePickerInFlightRef = React.useRef(false);
   const [unsavedPrompt, setUnsavedPrompt] = React.useState(null);
 
   const selectedProjectName = selectedWorkflowProjectName(projects, projectId);
@@ -330,15 +332,19 @@ export function useWorkflowPersistence({
   }
 
   async function saveProjectAsLocalFile() {
+    if (savePickerInFlightRef.current) return false;
+    savePickerInFlightRef.current = true;
     const cleanProjectName = String(projectName || "").trim() || "Untitled node project";
 
     try {
       const suggestedParent = lastPackageParentPath();
       setSaveStatus("Choosing package folder...");
+      setSavePickerNotice("Waiting for the folder picker. Check for a dialog behind Newt.");
       const { response, data } = await systemApi.selectFolder({
         title: "Choose parent folder for this NewtNode workflow package",
         defaultPath: suggestedParent
       });
+      setSavePickerNotice("");
       if (!response.ok) {
         if (data.canceled) {
           setSaveStatus("Save As canceled");
@@ -357,7 +363,12 @@ export function useWorkflowPersistence({
       return saveProjectToSavedWorkflows({ packageParentPath, saveAsPackage: true, name: cleanProjectName });
     } catch (error) {
       setSaveStatus(error.message || "Could not save workflow package.");
+      setSavePickerNotice(/timed out/i.test(error.message)
+        ? "The folder picker timed out. Your draft is still open. Try Save As again."
+        : "Could not open the folder picker. Your draft is still open. Try Save As again.");
       return false;
+    } finally {
+      savePickerInFlightRef.current = false;
     }
   }
 
@@ -823,6 +834,7 @@ export function useWorkflowPersistence({
     projects,
     selectedProjectName,
     saveStatus,
+    savePickerNotice,
     setSaveStatus,
     unsavedPrompt,
     resolveUnsavedWorkflowPrompt,

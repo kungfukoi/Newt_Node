@@ -163,6 +163,17 @@ After a build and `npx playwright install chromium`, run `npm run test:browser`.
 
 All media is generated locally and all provider APIs are mocked. The suite guards measurable interactions, not every GPU/driver condition or perceptual frame pacing. Use Settings > Diagnostics for opt-in long-task, decode/drop, and event-loop measurements when profiling a real workflow. Windows/macOS CI runs the same fixtures; native dialogs and paid generations require separate authorized verification.
 
+### Triage an apparent canvas lockup
+
+1. Before a local reproduction, enable **Settings > Diagnostics > Collect diagnostics**. It collects for ten minutes. Note the wall-clock time, operation just attempted, and whether a Windows picker is open (including behind the browser). Save As now shows when it is waiting, suppresses duplicate requests from the same canvas, and tells the user to retry after a timeout without closing the draft.
+2. Before restarting, refresh and export diagnostics if the UI still responds. If the window cannot respond, check the local API's `/api/health` and `/api/system/performance-diagnostics` from a separate local shell or window. Capture whether each request responded; a healthy API alone does not prove the renderer is responsive. If available, confirm that the draft was saved before closing the affected window.
+3. On Windows, opt-in server diagnostics report the pending or last native picker operation with elapsed time and its outcome (selected, canceled, timed out, or failed). Picker diagnostics never include the path, title, filename, or error text and are not written to disk. Opt-out clears the completed sample.
+4. Compare the same action in a clean workspace and a sanitized copy of the affected graph, with local synthetic media and no paid requests. Record browser long tasks, time to editable canvas and first decoded preview, and API responsiveness separately. A stalled picker, slow browser render, and failed backend each require different fixes.
+
+The December 2026 HAL investigation exercised the same timeout path as the normal two-minute Windows limit, using a shorter deadline and an isolated noninteractive helper. The API stayed healthy, the picker slot released, and the next request completed normally. In a separate check against the real isolated API, the empty canvas opened in about 0.5 s; a 271-node graph with 11 distinct synthetic media assets opened in 3.2 s and decoded a preview in 3.5 s. The largest observed browser task during the large graph's reopen was 1.55 s, while the API still responded. These are diagnostic observations, not a latency target or proof of the reported intermittent freeze.
+
+The Windows release check is the Node suite, production build, isolated API smoke, and production-browser tests for 3D/draft loading, picker timeout/retry, diagnostics, save/reopen, and 271-node navigation at 5–100% zoom. Run the same shared checks on macOS before calling the release cross-platform verified; this investigation did not have a native Mac. Also test real native dialog cancel/retry on the relevant platform with an expendable package before rolling out picker behavior changes.
+
 ### Open-window build compatibility
 
 Production builds retain existing hashed assets in `dist/assets` so windows opened before a rebuild can still load Settings and editor chunks. Bundle reports include retained assets; remove dist only when all app windows are closed if measuring a clean-build baseline. Retained chunks consume disk space but are not eagerly loaded.

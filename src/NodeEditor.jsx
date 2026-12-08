@@ -1453,6 +1453,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     projects,
     selectedProjectName,
     setSaveStatus,
+    savePickerNotice,
     unsavedPrompt,
     resolveUnsavedWorkflowPrompt,
     workflowRequestContext,
@@ -9008,6 +9009,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         onDragOver={handleCanvasDragOver}
         onDrop={handleCanvasDrop}
       >
+        {savePickerNotice && <p className="canvas-save-picker-notice" role="status">{savePickerNotice}</p>}
         <div ref={canvasGridRef} className="canvas-grid" aria-hidden="true" style={{
           opacity: canvasGridOpacity(viewportRef.current.scale),
           backgroundSize: `${28 * viewportRef.current.scale}px ${28 * viewportRef.current.scale}px`,

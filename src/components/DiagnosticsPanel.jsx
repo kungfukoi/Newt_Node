@@ -35,6 +35,8 @@ export function DiagnosticsPanel() {
     anchor.href = url; anchor.download = "newtnode-diagnostics.json"; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const picker = server?.work?.windowsPicker;
+  const seconds = (ms) => `${Math.round(ms / 1000)} s`;
   return <div className="runtime-diagnostics">
     <label><input type="checkbox" checked={Boolean(client.enabled && server?.enabled)} disabled={busy} onChange={(event) => toggle(event.target.checked)} /> Collect diagnostics (10 minutes)</label>
     <dl>
@@ -42,6 +44,9 @@ export function DiagnosticsPanel() {
       <div><dt>API uptime</dt><dd>{server ? `${Math.round(server.uptimeSeconds)} s` : "-"}</dd></div>
       <div><dt>Production supervisor</dt><dd>{server?.supervisor?.enabled ? `${server.supervisor.restarts} restarts` : "Not active in this session"}</dd></div>
       <div><dt>Event loop p95</dt><dd>{server?.eventLoop ? `${server.eventLoop.p95Ms} ms` : "-"}</dd></div>
+      {picker && <div><dt>Windows file picker</dt><dd>{picker.active
+        ? `Waiting ${seconds(picker.active.elapsedMs)}`
+        : picker.last ? `Last: ${picker.last.outcome.replace("-", " ")} (${seconds(picker.last.elapsedMs)})` : "Idle"}</dd></div>}
       <div><dt>Browser long tasks</dt><dd>{client.enabled ? client.longTasksSupported ? `${client.longTasks} / ${client.longTaskMs} ms` : "Unavailable in this browser" : "-"}</dd></div>
       <div><dt>Video frames decoded / dropped</dt><dd>{client.enabled ? `${client.decodedFrames} / ${client.droppedFrames}` : "-"}</dd></div>
       <div><dt>Failed media loads</dt><dd>{client.enabled ? client.failedAssets : "-"}</dd></div>

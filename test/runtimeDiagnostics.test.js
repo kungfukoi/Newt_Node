@@ -20,3 +20,34 @@ test("diagnostics start disabled, stop collecting on opt-out, and export only al
   service.close();
   assert.equal(safeJobDiagnostic({ runId: "https://secret", events: [] }).runId, "redacted");
 });
+
+test("opt-in snapshots distinguish a waiting Windows picker from a finished timeout without private inputs", async () => {
+  let now = 10;
+  const service = createRuntimeDiagnostics({
+    version: "test", now: () => now,
+    monitor: () => ({ mean: 0, max: 0, percentile: () => 0, enable() {}, disable() {} })
+  });
+  const finish = service.beginWindowsDialog("folder");
+  assert.equal((await service.snapshot()).work, undefined);
+  service.setEnabled(true);
+  now += 1_500;
+  assert.deepEqual((await service.snapshot()).work.windowsPicker, {
+    active: { mode: "folder", elapsedMs: 1_500 }, last: null
+  });
+  now += 118_500;
+  finish("timed-out");
+  assert.deepEqual((await service.snapshot()).work.windowsPicker, {
+    active: null, last: { mode: "folder", outcome: "timed-out", elapsedMs: 120_000 }
+  });
+  const close = service.beginWindowsDialog("C:/private/client");
+  finish("selected"); // A stale callback must not clear the next operation.
+  assert.equal((await service.snapshot()).work.windowsPicker.active.mode, "other");
+  close("private path text");
+  assert.equal((await service.snapshot()).work.windowsPicker.last.outcome, "failed");
+  assert.doesNotMatch(JSON.stringify(await service.snapshot()), /private/);
+  service.setEnabled(false);
+  assert.equal((await service.snapshot()).work, undefined);
+  service.setEnabled(true);
+  assert.equal((await service.snapshot()).work.windowsPicker?.last ?? null, null);
+  service.close();
+});
