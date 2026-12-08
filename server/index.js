@@ -436,19 +436,24 @@ const appVersion = String(packageMetadata.version || "").trim();
 const moodBoardOutputFileName = "MOOD_BOARD.png";
 const maxHistoryItems = 500;
 let historyRecoveryNotice = "";
-const projectOutputStore = createProjectOutputStore({ directory: path.join(dataDir, "project-outputs") });
+function noteHistoryRecovery(message) {
+  historyRecoveryNotice = message;
+  console.warn(message);
+}
+const projectOutputStore = createProjectOutputStore({ directory: path.join(dataDir, "project-outputs"), onRecovery: noteHistoryRecovery });
 const projectOutputPackageImports = new Map();
 const statsLedger = createStatsLedger({ filePath: path.join(dataDir, "stats-ledger.json") });
 const featureUsageStore = createFeatureUsageStore(path.join(dataDir, "feature-usage.json"));
 const historyStore = createHistoryStore({
   filePath: historyPath,
   limit: maxHistoryItems,
-  onRecovery: (message) => { historyRecoveryNotice = message; console.warn(message); },
+  onRecovery: noteHistoryRecovery,
+  onProjectionError: noteHistoryRecovery,
   onAppend: async (item, history) => {
-    await archiveProjectOutput(item, history);
-    await statsLedger.snapshot([...history, item]).catch(() => console.warn("Accounting ledger write unavailable; generation history retained for later accounting recovery."));
+    const receipts = await Promise.allSettled([archiveProjectOutput(item, history), statsLedger.snapshot([...history.filter(entry => !item.id || entry.id !== item.id), item])]);
+    if (receipts.some(result => result.status === "rejected")) throw new Error("One or more generation projections are unavailable.");
   },
-  onWrite: (history) => writeHistoryIndex(summarizeHistoryItems(history)).catch(() => {})
+  onWrite: (history) => writeHistoryIndex(summarizeHistoryItems(history))
 });
 let updatePromise = null;
 let restartRequested = false;
@@ -1382,6 +1387,7 @@ function buildHealthPayload() {
   return {
     ok: true,
     version: appVersion,
+    remoteVideoStorage: remoteVideoJobs.storageStatus(),
     routes: {
       windowLifecycle: true,
       featureUsage: true,
@@ -3236,7 +3242,9 @@ function trimTrailingBlankLines(lines) {
 }
 
 app.get("/api/project-outputs", async (req, res) => {
-  await importProjectOutputPackage(String(req.query.projectId || ""));
+  await importProjectOutputPackage(String(req.query.projectId || "")).catch(() => {
+    noteHistoryRecovery("Package output records are unavailable. Showing the local output catalog when available.");
+  });
   res.json(await projectOutputStore.list(req.query, readHistorySummaries));
 });
 
@@ -12706,7 +12714,7 @@ async function readWorkflowFromFilePath(filePath) {
     ...openedWorkflow,
     id: registeredWorkflowId,
     projectOutputs: rewriteWorkflowPackageAssetReferences([
-      ...(openedWorkflow.projectOutputs || []), ...await readPackageOutputItems(packagePath)
+      ...(openedWorkflow.projectOutputs || []), ...await readPackageOutputItems(packagePath, { onRecovery: noteHistoryRecovery })
     ], registeredWorkflowId, packagePath),
     packagePath,
     package: {
@@ -16397,7 +16405,7 @@ async function readHistorySummaries() {
 
   const history = await readHistory();
   const items = summarizeHistoryItems(history);
-  await writeHistoryIndex(items, source);
+  await writeHistoryIndex(items, source).catch(() => noteHistoryRecovery("History search cache could not be rebuilt. Recent History is still available."));
   return items;
 }
 
@@ -17625,10 +17633,14 @@ function projectFromBody(body) {
 
 async function archiveProjectOutput(item, history) {
   const summary = historyMetadataSummary(item);
-  await projectOutputStore.append(summary, summarizeHistoryItems(history));
-  const registered = item.project?.id ? await findRegisteredWorkflowPackage(item.project.id) : null;
-  const packagePath = registered?.packagePath || registered?.package?.rootPath;
-  if (packagePath) await writePackageOutputRecord(packagePath, summary);
+  const local = projectOutputStore.append(summary, summarizeHistoryItems(history));
+  const portable = (async () => {
+    const registered = item.project?.id ? await findRegisteredWorkflowPackage(item.project.id) : null;
+    const packagePath = registered?.packagePath || registered?.package?.rootPath;
+    if (packagePath) await writePackageOutputRecord(packagePath, summary);
+  })();
+  const results = await Promise.allSettled([local, portable]);
+  if (results.some(result => result.status === "rejected")) throw new Error("Generation output archive needs recovery.");
 }
 
 async function importProjectOutputPackage(projectId) {
@@ -17640,7 +17652,7 @@ async function importProjectOutputPackage(projectId) {
   if (!projectOutputPackageImports.has(key)) {
     const importing = (async () => {
       const items = rewriteWorkflowPackageAssetReferences([
-        ...(workflow.projectOutputs || []), ...await readPackageOutputItems(packagePath)
+        ...(workflow.projectOutputs || []), ...await readPackageOutputItems(packagePath, { onRecovery: noteHistoryRecovery })
       ], projectId, packagePath);
       await projectOutputStore.ingest({ id: projectId, name: workflow.name }, items);
     })();

@@ -16,6 +16,10 @@ import {
 export async function createRemoteVideoJobs({ filePath, adapter, finalize, importResult, now = Date.now, autoStart = true, onError = console.error, providerLimits = { fal: 2, krea: 2 } }) {
   const store = await openRemoteJobStore(filePath);
   const jobs = store.jobs;
+  const newSubmissionsBlocked = () => store.storageStatus().submissionBlocked;
+  const blockedMessage = "Remote video recovery needs repair. Existing provider jobs can still be tracked, but new submissions are paused.";
+  const blockedBeforeSubmit = job => newSubmissionsBlocked() && !job?.requestId && !job?.remote;
+  if (newSubmissionsBlocked()) onError(new Error(blockedMessage));
   const persistedAt = new Map();
   const epoch = randomUUID();
   let revision = 0;
@@ -79,6 +83,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
       return;
     }
     if (!job.requestId && !job.remote) {
+      if (blockedBeforeSubmit(job)) return;
       const provider = job.spec.provider;
       const activeJobs = [...jobs.values()].filter((entry) => entry.spec.provider === provider && !remoteVideoTerminal(entry) && !remoteVideoNeedsAttention(entry) && !entry.remote);
       const occupied = activeJobs.filter((entry) => entry.requestId || entry.submissionStartedAt || submissionReservations.has(entry.runId)).length;
@@ -95,8 +100,13 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
         const client = await adapter(job.spec);
         if (jobs.get(runId)?.state === "dismissed") return;
         if (!job.requestId) {
+          if (blockedBeforeSubmit(job)) return;
           job = await commit(runId, { state: "submitting", submissionStartedAt: iso(), message: "Submitting to provider" });
           if (job.state === "dismissed") return;
+          if (blockedBeforeSubmit(job)) {
+            await commit(runId, { state: "accepted", submissionStartedAt: null, message: blockedMessage });
+            return;
+          }
           let accepted;
           try {
             accepted = await client.submit(job.spec);
@@ -178,7 +188,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
     const work = advance(runId).finally(() => {
       workers.delete(runId);
       const job = jobs.get(runId);
-      if (!job || remoteVideoNeedsAttention(job)) return;
+      if (!job || remoteVideoNeedsAttention(job) || blockedBeforeSubmit(job)) return;
       const retryMs = job.retryCount ? Math.min(60000, 2000 * 2 ** Math.min(job.retryCount, 5)) : 0;
       const pollMs = now() - providerTrackingStartedAt(job) >= remoteVideoWarningMsFor(job.spec.provider, job.spec.modelName) ? 15000 : 3000;
       schedule(runId, retryMs || pollMs);
@@ -191,7 +201,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
     const atlasTimeout = job.state === "uncertain" && job.spec.provider === "atlas" && (job.submissionError || job.lastError)?.httpStatus === 504;
     const message = atlasTimeout
       ? "Atlas Cloud timed out during submission (HTTP 504). No prediction ID was received. Check Atlas task history for this run before generating again."
-      : job.message;
+      : blockedBeforeSubmit(job) && !remoteVideoTerminal(job) && !remoteVideoNeedsAttention(job) ? blockedMessage : job.message;
     if (!remoteVideoNeedsAttention(job) || !job.lastRecoveryError) return message;
     const { httpStatus, code } = job.lastRecoveryError;
     return `${message} Last recovery attempt failed (${httpStatus ? "HTTP " + httpStatus : code}).`;
@@ -293,6 +303,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
     },
     async create(runId, spec, requestHash) {
       if (jobs.has(runId)) return api.get(runId);
+      if (newSubmissionsBlocked()) throw Object.assign(new Error(blockedMessage + " No generation was submitted."), { statusCode: 503 });
       if (!creations.has(runId)) {
         const creation = commit(runId, { spec, requestHash, createdAt: iso(), state: "accepted", message: "Preparing provider submission" });
         creations.set(runId, creation);
@@ -306,6 +317,7 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
       return api.get(runId);
     },
     get: (runId) => publicJob(jobs.get(runId)),
+    storageStatus: store.storageStatus,
     diagnostics: () => [...jobs.values()].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).slice(-50).map(publicJob),
     matches: (runId, requestHash) => jobs.get(runId)?.requestHash === requestHash,
     list: (scope) => [...jobs.values()].filter((job) => remoteVideoScope(job.spec.body) === scope).map(publicJob),
@@ -319,7 +331,8 @@ export async function createRemoteVideoJobs({ filePath, adapter, finalize, impor
           const { events, ...summary } = publicJob(job);
           return summary;
         }),
-        cursor: `${epoch}:${revision}`, reset: !incremental, pollAfterMs: active ? 3000 : 15000
+        cursor: `${epoch}:${revision}`, reset: !incremental, pollAfterMs: active ? 3000 : 15000,
+        storageStatus: store.storageStatus()
       };
     },
     progress: () => {

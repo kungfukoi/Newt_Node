@@ -38,6 +38,9 @@ export function durableVideoRequestHandler(handler, jobs) {
       if (!jobs.matches(runId, requestHash)) return res.status(409).json({ error: "Run ID already belongs to a different request." });
       return res.status(202).json({ job: existing });
     }
+    if (jobs.storageStatus?.().submissionBlocked) {
+      return res.status(503).json({ error: "Remote video recovery needs repair. Previously accepted jobs can still be tracked. No new generation was submitted." });
+    }
     if (preparing.has(runId) && preparing.get(runId).hash !== requestHash) {
       return res.status(409).json({ error: "Run ID already belongs to a different request." });
     }

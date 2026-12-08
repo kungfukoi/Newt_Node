@@ -93,8 +93,12 @@ export function saveNow({ closing = false } = {}) {
       if (snapshot === state) lastServerChange = changedAt;
       if (snapshot === state && payload.revision === revision) report("");
       return snapshot === state;
-    } catch {
-      if (snapshot === state && payload.revision === revision) report("Workspace recovery could not be saved to the server. Save your project or retry before closing.");
+    } catch (error) {
+      if (snapshot === state && payload.revision === revision) {
+        report(error?.message?.includes("Existing recovery files were preserved")
+          ? "Server recovery storage is unreadable. Existing recovery files are preserved. Save your project before closing."
+          : "Workspace recovery could not be saved to the server. Save your project or retry before closing.");
+      }
       return false;
     }
   };
@@ -114,8 +118,10 @@ export async function loadUiState() {
   try {
     // Read the previous document's slot, but write to a new slot if this tab was duplicated.
     loaded = await uiStateApi.load(tab?.sessionId || session());
-  } catch {
-    report("Workspace recovery server is unavailable. Browser recovery is being used; restart the backend if needed.");
+  } catch (error) {
+    report(error?.message?.includes("Existing recovery files were preserved")
+      ? "Server recovery storage is unreadable. Existing recovery files are preserved; browser recovery will be used if available."
+      : "Workspace recovery server is unavailable. Browser recovery is being used; restart the backend if needed.");
   }
   let recovered = loaded;
   if (shared?.state && !shared.indexedDraft && (!tab?.sessionId || shared.sessionId === tab.sessionId) &&

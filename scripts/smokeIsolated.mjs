@@ -681,6 +681,54 @@ try {
   const multiCopy=await(await request('/api/saved-workflows',{id:'multi-copy',sourceWorkflowId:multi.id,name:'Multi Copy',nodes:multi.graph.nodes,edges:[],groups:[],canvases:multi.graph.canvases,activeCanvasId:'prep',packageParentPath:path.join(sandbox,'multi-copies')})).json();
   const multiOpened=await(await request('/api/saved-workflows/'+encodeURIComponent(multiCopy.fileName))).json();assert.equal(multiOpened.graph.canvases.length,2);assert.deepEqual(multiOpened.graph.nodes.map(n=>n.canvasId),['prep','finish']);assert.equal(multiOpened.graph.activeCanvasId,'prep');
   console.log("Multi-canvas API passed: version 2, both canvas views, Save As and reopen.");
+  // Restart the private backend with a single unreadable checkpoint. The
+  // original manually recovered job must still be visible, and no new paid
+  // request may pass the durable submission gate.
+  child.kill("SIGTERM");
+  await exited;
+  const dataDir = path.join(sandbox, "server", "data");
+  const broken = path.join(dataDir, "remote-video-jobs.json.d", `${"a".repeat(64)}.state.json`);
+  const workspace = path.join(dataDir, "ui-state.json");
+  const damagedState = '{"version":1,"sessions":';
+  await writeFile(broken, "{");
+  await writeFile(workspace, damagedState);
+  const recoveredPort = await freePort();
+  Object.assign(env, { PORT: String(recoveredPort), NEWTNODE_CONTROL_PORT: String(recoveredPort) });
+  child = spawn(process.execPath, [path.join(sandbox, "server", "index.js")], { cwd: sandbox, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  exited = once(child, "exit");
+  output = "";
+  child.stdout.on("data", data => { output = (output + data).slice(-16000); });
+  child.stderr.on("data", data => { output = (output + data).slice(-16000); });
+  const degradedBase = `http://127.0.0.1:${recoveredPort}`;
+  let degraded;
+  for (let attempt = 0; attempt < 100 && !degraded?.ok; attempt++) {
+    if (child.exitCode !== null) throw new Error(`Degraded recovery API exited: ${output}`);
+    try {
+      degraded = await (await fetch(degradedBase + "/api/health", { signal: AbortSignal.timeout(1000) })).json();
+    } catch { /* Let the private backend bind. */ }
+    if (!degraded?.ok) await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.equal(degraded?.ok, true, output);
+  assert.equal(degraded.remoteVideoStorage.submissionBlocked, true);
+  assert.equal(degraded.remoteVideoStorage.unavailableRecords, 1);
+  const healthyJob = await fetch(degradedBase + "/api/remote-video-jobs/manual-recovery");
+  assert.equal(healthyJob.status, 200);
+  assert.equal((await healthyJob.json()).job.runId, "manual-recovery");
+  const blocked = await fetch(degradedBase + "/api/node/generate-video", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "Seedance 2.5", durableGeneration: true, generationRunId: "smoke-must-not-submit" })
+  });
+  assert.equal(blocked.status, 503);
+  assert.match((await blocked.json()).error, /No new generation was submitted/);
+  const unsafeSave = await fetch(degradedBase + "/api/ui-state", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: "smoke-protected", revision: 1, state: { workspaceMode: "image" } })
+  });
+  assert.equal(unsafeSave.status, 503);
+  assert.equal(await readFile(workspace, "utf8"), damagedState);
+  assert.equal(await readFile(broken, "utf8"), "{");
+  console.log("Degraded recovery API passed: healthy records remain available, unreadable files are preserved, and no new durable generation was submitted.");
+
   console.log("Isolated API passed: startup, history backup recovery, settings and routing persistence, project catalog, video poster, diagnostics, Save As, reopen, clone catalog, uncertain-result import, Director reference completeness, image/video Composite layers and masks; no provider calls.");
 } finally {
   if (clientChild && clientChild.exitCode === null) clientChild.kill("SIGTERM");

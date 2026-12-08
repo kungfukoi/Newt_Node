@@ -7,6 +7,16 @@ import { buildProjectOutputItems } from "../src/projectOutputs.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const keyFor = (project = {}) => String(project.id || (project.name && !["Untitled", "Untitled node project", "Node workspace"].includes(project.name) ? `name:${project.name}` : ""));
+const invalidRecord = () => new SyntaxError("Invalid project output record.");
+export async function readProjectOutputRecord(filePath, fileName) {
+  const record = JSON.parse(await readFileWithRetry(filePath, "utf8"));
+  if (typeof record?.id !== "string" || !record.id || fileName !== `${hash(record.id)}.json` ||
+      !Array.isArray(record.items) || record.items.some(item => typeof item?.id !== "string" || typeof item.url !== "string" || !item.url)) {
+    throw invalidRecord();
+  }
+  return record;
+}
+
 const order = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || a.id.localeCompare(b.id);
 
 export function projectOutputRecord(item) {
@@ -17,8 +27,9 @@ export function projectOutputRecord(item) {
 }
 
 // Immutable generation records are independent of the bounded recent-history cache.
-export function createProjectOutputStore({ directory }) {
+export function createProjectOutputStore({ directory, onRecovery = console.warn }) {
   const projects = new Map();
+  const unavailableByProject = new Map();
   let queue = Promise.resolve();
   let bootstrapped = false;
   const enqueue = (fn) => {
@@ -33,11 +44,15 @@ export function createProjectOutputStore({ directory }) {
     try { files = await readdir(folder); }
     catch (error) { if (error.code !== "ENOENT") throw error; files = []; }
     const records = new Map();
+    const unavailable = new Set();
     for (const file of files.filter((name) => /^[a-f0-9]{64}\.json$/.test(name))) {
-      const record = JSON.parse(await readFileWithRetry(path.join(folder, file), "utf8"));
-      if (!record.id || !Array.isArray(record.items)) throw new Error("Project output catalog needs recovery; existing records were preserved.");
-      records.set(record.id, record);
+      try {
+        const record = await readProjectOutputRecord(path.join(folder, file), file);
+        records.set(record.id, record);
+      } catch { unavailable.add(file); }
     }
+    if (unavailable.size) onRecovery("Some project output records could not be read and were preserved. Available outputs are still shown.");
+    unavailableByProject.set(key, unavailable);
     projects.set(key, records);
     return records;
   }
@@ -53,7 +68,10 @@ export function createProjectOutputStore({ directory }) {
     if (onlyMissing && records.has(id)) return;
     if (JSON.stringify(records.get(id)) === JSON.stringify(record)) return;
     const folder = path.join(directory, hash(key));
-    await writeJsonAtomic(path.join(folder, `${hash(id)}.json`), record);
+    const file = `${hash(id)}.json`;
+    // Canonical History can supply a temporary view of a missing row, but
+    // cannot overwrite its damaged or temporarily unreadable disk record.
+    if (!unavailableByProject.get(key)?.has(file)) await writeJsonAtomic(path.join(folder, file), record);
     records.set(id, record);
   }
   async function bootstrap(history) {
@@ -93,11 +111,15 @@ export function createProjectOutputStore({ directory }) {
         const items = record.items.map((item) => ({ ...item, url: urlMap.get(item.url) ?? item.url, thumbnailUrl: urlMap.get(item.thumbnailUrl) ?? item.thumbnailUrl }));
         if (JSON.stringify(items) === JSON.stringify(record.items)) continue;
         const next = { ...record, items: items.filter((item) => item.url) };
-        await writeJsonAtomic(path.join(directory, hash(key), `${hash(id)}.json`), next);
+        const file = `${hash(id)}.json`;
+        if (!unavailableByProject.get(key)?.has(file)) await writeJsonAtomic(path.join(directory, hash(key), file), next);
         records.set(id, next);
       }
     }),
-    append: (item, history = []) => enqueue(async () => { await bootstrap(history); await add(item); }),
+    append: (item, history = []) => enqueue(async () => {
+      try { await bootstrap(history); await add(item); }
+      catch (error) { bootstrapped = false; throw error; }
+    }),
     list: ({ projectId = "", projectName = "", cursor = "", limit = 100 } = {}, history = []) => withBootstrap(history, async () => {
       const key = keyFor({ id: projectId, name: projectName });
       if (!key) return { items: [], nextCursor: "", total: 0 };

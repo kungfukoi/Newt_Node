@@ -362,7 +362,10 @@ test("public progress excludes private inputs; lookup is scoped to workflow", as
 test("corrupt store fails closed instead of losing IDs and permitting resubmission", async (t) => {
   const f = await fixture(t);
   await writeFile(f.filePath, "broken json");
-  await assert.rejects(f.open());
+  const service = await f.open({ onError: () => {} });
+  assert.equal(service.storageStatus().manifestUnavailable, true);
+  await assert.rejects(service.create("new", spec), { statusCode: 503 });
+  assert.equal(f.counts().submits, 0);
   assert.equal(await readFile(f.filePath, "utf8"), "broken json");
 });
 
