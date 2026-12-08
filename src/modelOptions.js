@@ -11,6 +11,7 @@ import {
   fluxVideoUpscaleCreativityOptions,
   fluxVideoUpscaleSafetyToleranceOptions
 } from "./fluxVideoUpscale.js";
+import { happyWanModelName } from "./happyWan.js";
 import { magi2ModelName } from "./magi2.js";
 import { minimaxH3ModelName } from "./minimaxH3.js";
 
@@ -193,6 +194,7 @@ export const videoModelNames = {
   seedance: "Seedance 2.0",
   seedance25: seedance25ModelName,
   minimaxH3: minimaxH3ModelName,
+  happyWan: happyWanModelName,
   magi2: magi2ModelName,
   kling4: "Kling 4.0 Image-to-Video",
   klingO3Pro: "Kling O3 Pro",
@@ -209,6 +211,7 @@ export const videoModelOptions = [
   videoModelNames.seedance,
   videoModelNames.seedance25,
   videoModelNames.minimaxH3,
+  videoModelNames.happyWan,
   videoModelNames.magi2,
   videoModelNames.kling4,
   videoModelNames.klingO3Pro,
@@ -225,9 +228,10 @@ export const wan27ReferenceAspectRatioOptions = ["16:9", "9:16", "1:1", "4:3", "
 
 export const model3DNames = {
   hunyuanPro: "Hunyuan 3D 3.1 Pro",
-  rodin25: "Rodin 2.5"
+  rodin25: "Rodin 2.5",
+  tripoH35: "Tripo H3.5"
 };
-export const model3DOptions = [model3DNames.hunyuanPro, model3DNames.rodin25];
+export const model3DOptions = [model3DNames.hunyuanPro, model3DNames.rodin25, model3DNames.tripoH35];
 export const model3DViewInputs = [
   { id: "frontImageIn", view: "front", label: "Front" },
   { id: "backImageIn", view: "back", label: "Back" },

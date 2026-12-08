@@ -10,7 +10,7 @@ import {
 import { model3DNames, model3DOptions } from "../src/modelOptions.js";
 
 test("3D model options expose Rodin 2.5 without changing the Hunyuan default", () => {
-  assert.deepEqual(model3DOptions, [model3DNames.hunyuanPro, model3DNames.rodin25]);
+  assert.deepEqual(model3DOptions, [model3DNames.hunyuanPro, model3DNames.rodin25, model3DNames.tripoH35]);
   assert.equal(normalizeModel3DModel("unknown model"), model3DNames.hunyuanPro);
   assert.equal(isRodin25Model(model3DNames.rodin25), true);
 });

@@ -1,3 +1,4 @@
+import { isHappyWanModel, happyWanDurationOptions, happyWanResolutions, happyWanAspectRatios, normalizeHappyWanAction } from "../happyWan.js";
 import { isMagi2Model, magi2DurationOptions, magi2AspectRatios } from "../magi2.js";
 import { isKling4Model } from "../kling4.js";
 import { findLtxVfxModel, normalizeLtxVfxSettings } from "../ltxVfx.js";
@@ -37,13 +38,12 @@ export function videoModelSupportsFilmDirector(model) {
   const normalized = String(model || "").toLowerCase();
   const isSeedance = normalized.includes("seedance");
   const isKlingO3 = normalized.includes("kling") && (normalized.includes("o3") || normalized.includes("03"));
-  return isSeedance || isKlingO3 || isGeminiOmniModel(model) || isMinimaxH3Model(model) || isMagi2Model(model);
+  return isSeedance || isKlingO3 || isGeminiOmniModel(model) || isMinimaxH3Model(model) || isMagi2Model(model) || isHappyWanModel(model);
 }
-
 
 export function filmDirectorVideoDuration(model, durationSeconds, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isMagi2Model(model) ? magi2DurationOptions : isGeminiOmniModel(model)
+  const options = isHappyWanModel(model) ? happyWanDurationOptions.slice(1) : isMagi2Model(model) ? magi2DurationOptions : isGeminiOmniModel(model)
     ? geminiOmniDurationOptions
     : isSeedance25Model(model)
       ? seedance25DurationOptions.filter((option) => option !== "Auto")
@@ -75,7 +75,7 @@ export function filmDirectorVideoDuration(model, durationSeconds, fallback = "")
 
 export function filmDirectorVideoResolution(model, resolution, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isMagi2Model(model) ? ["1080p"] : isGeminiOmniModel(model)
+  const options = isHappyWanModel(model) ? happyWanResolutions : isMagi2Model(model) ? ["1080p"] : isGeminiOmniModel(model)
     ? geminiOmniResolutionOptions
     : isSeedance25Model(model)
       ? seedance25ResolutionOptions
@@ -98,7 +98,7 @@ export function filmDirectorVideoResolution(model, resolution, fallback = "") {
 
 export function filmDirectorVideoAspectRatio(model, aspectRatio, fallback = "") {
   const normalizedModel = String(model || "").toLowerCase();
-  const options = isMagi2Model(model) ? magi2AspectRatios : isGeminiOmniModel(model)
+  const options = isHappyWanModel(model) ? happyWanAspectRatios : isMagi2Model(model) ? magi2AspectRatios : isGeminiOmniModel(model)
     ? geminiOmniAspectRatioOptions
     : isSeedance25Model(model)
       ? seedance25AspectRatioOptions.filter((option) => option !== "Auto")
@@ -201,6 +201,7 @@ export function buildVideoGenerationRequest({
         )
       : prompt,
     model: node.data.model,
+    ...(isHappyWanModel(node.data.model) ? { happyWanAction: normalizeHappyWanAction(node.data.happyWanAction) } : {}),
     ...(isSeedance25Model(node.data.model) ? { seedanceTask, seedanceDraft: draft, ...(node.data.seedanceExtend === true ? { seedanceExtend: true } : {}) } : {}),
     duration: editing ? "auto" : activeFilmDirector
       ? filmDirectorVideoDuration(node.data.model, activeFilmDirector.durationSeconds, node.data.duration)
@@ -225,8 +226,8 @@ export function buildVideoGenerationRequest({
     characterReferenceLabels,
     referenceVideoUrls,
     referenceVideoLabels,
-    referenceAudioUrls: (generateAudio || isMagi2Model(node.data.model)) ? referenceAudioUrls : [],
-    referenceAudioLabels: (generateAudio || isMagi2Model(node.data.model)) ? referenceAudioLabels : [],
+    referenceAudioUrls: (generateAudio || isMagi2Model(node.data.model) || isHappyWanModel(node.data.model)) ? referenceAudioUrls : [],
+    referenceAudioLabels: (generateAudio || isMagi2Model(node.data.model) || isHappyWanModel(node.data.model)) ? referenceAudioLabels : [],
     filmDirector: effectiveFilmDirector,
     ...(exactDialogueAudio ? { exactDialogueAudio: true, exactDialogueAudioUrl } : {}),
     ...(characterDialogue || filmDirector?.dialogue?.lines?.length ? { characterDialogue: videoCharacterDialogue(characterDialogue || {}, filmDirector?.dialogue) } : {}),

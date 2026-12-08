@@ -13,6 +13,7 @@ test("Film Director exposes every supported video model", () => {
     videoModelNames.seedance,
     videoModelNames.seedance25,
     videoModelNames.minimaxH3,
+    videoModelNames.happyWan,
     videoModelNames.magi2,
     videoModelNames.klingO3Pro,
     videoModelNames.klingO34k,

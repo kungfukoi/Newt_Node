@@ -1,3 +1,4 @@
+import { happyWanModelName, isHappyWanModel } from "./happyWan.js";
 import { magi2ModelName, isMagi2Model } from "./magi2.js";
 import { kreaEndpoints } from "./kreaApi.js";
 import { ltxVfxModelNames } from "./ltxVfx.js";
@@ -14,7 +15,7 @@ export const defaultModelProviderPreferences = Object.freeze({
 });
 
 const providerModelSupport = Object.freeze({
-  model3d: Object.freeze({ fal: Object.freeze(["Hunyuan 3D 3.1 Pro", "Rodin 2.5"]), krea: Object.freeze(["Hunyuan 3D 3.1 Pro", "Rodin 2.5"]) }),
+  model3d: Object.freeze({ fal: Object.freeze(["Hunyuan 3D 3.1 Pro", "Rodin 2.5", "Tripo H3.5"]), krea: Object.freeze(["Hunyuan 3D 3.1 Pro", "Rodin 2.5"]) }),
   utilityImage: Object.freeze({ fal: Object.freeze(["Qwen Camera Edit", "Image to Color ID", "DWPose", "Depth Anything", "Topaz Image Upscale", "Patina", "BiRefNet Image", "SAM 3.1 Image"]), krea: Object.freeze(["Topaz Image Upscale", "Image to Color ID"]) }),
   utilityVideo: Object.freeze({ fal: Object.freeze(["Video Outpaint", "DWPose Video", "Depth Anything Video", "Wan VACE Mask-to-Video", "Wan VACE 14B Inpainting", "Wan 2.2 A14B LoRA Text-to-Video", "Wan 2.2 A14B LoRA Image-to-Video", "Wan 2.2 VACE Fun A14B Depth", "Wan 2.2 VACE Fun A14B Pose", "Wan 2.2 VACE Fun A14B Inpainting", "SAM 3.1 Video", "VOID Video Inpainting", "BiRefNet Video", "RIFE Video", "Bytedance Upscaler", "Flux Video Upscale", "Topaz SDR to HDR", "Topaz Video Upscale", ...ltxVfxModelNames]), krea: Object.freeze(["Flux Video Upscale", "Topaz SDR to HDR", "Topaz Video Upscale"]) }),
   minimaxH3: Object.freeze({
@@ -30,9 +31,9 @@ const providerModelSupport = Object.freeze({
   }),
   veo: Object.freeze({
     google: Object.freeze(["Gemini Omni Flash"]),
-    fal: Object.freeze(["MiniMax H3", "FLUX 3 Max", "Gemini Omni Flash", "Kling 4.0 Image-to-Video", "Kling O3 Pro", "Kling O3 4K", "Wan 2.7 Reference-to-Video", "Creatify Aurora"]),
+    fal: Object.freeze(["MiniMax H3", "FLUX 3 Max", "Gemini Omni Flash", "Kling 4.0 Image-to-Video", "Kling O3 Pro", "Kling O3 4K", "Wan 2.7 Reference-to-Video", "Creatify Aurora", happyWanModelName]),
     krea: Object.freeze(["MiniMax H3", "FLUX 3 Max", "Gemini Omni Flash", "Kling O3 Pro", "Kling O3 4K"]),
-    atlas: Object.freeze(["MiniMax H3", "Kling 4.0 Image-to-Video", magi2ModelName]),
+    atlas: Object.freeze(["MiniMax H3", "Kling 4.0 Image-to-Video", magi2ModelName, happyWanModelName]),
     local: Object.freeze(["MiniMax H3 (576P)"])
   }),
   imageGeneration: Object.freeze({
@@ -114,6 +115,10 @@ export function modelProviderOptionState(model, mediaType, preferences = {}, ava
   }
   let provider = normalized[route];
   if (route === "imageGeneration" && provider === "google" && model !== "Nano Banana Pro") provider = "fal";
+  if (mediaType === "video" && isHappyWanModel(model)) {
+    const supported = provider === "fal" || provider === "atlas";
+    return { disabled: !supported, reason: supported ? "" : "Choose Fal or Atlas Cloud in Settings > Model Providers > Video Model." };
+  }
   if (mediaType === "video" && isMagi2Model(model) && provider !== "atlas") {
     return { disabled: true, reason: "Choose Atlas Cloud in Settings > Model Providers > Video Model." };
   }

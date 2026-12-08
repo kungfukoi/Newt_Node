@@ -14,6 +14,11 @@ import { storyboardShotListMode, storyboardShotDescription, storyboardShotRows, 
 import { storyboardCameraPersonalities, normalizeStoryboardCameraPersonality, storyboardCameraChoices, storyboardCameraRenderingPrompt } from "./storyboardCinematography.js";
 import CanvasMenuBar from "./components/CanvasMenuBar.jsx";
 import VideoThumbnail from "./components/VideoThumbnail.jsx";
+import {
+  isHappyWanModel, happyWanActions, happyWanRoutes, happyWanLimits, happyWanAspectRatios, happyWanDurationOptions,
+  happyWanResolutions, happyWanMediaError, happyWanRoute, normalizeHappyWanAction,
+  normalizeHappyWanAspectRatio, normalizeHappyWanDuration, normalizeHappyWanResolution
+} from "./happyWan.js";
 import { isMagi2Model, magi2AspectRatios, magi2DurationOptions, magi2Limits, magi2Route, normalizeMagi2AspectRatio, normalizeMagi2Duration } from "./magi2.js";
 import { Kling4Controls } from "./components/Kling4Controls.jsx";
 import BatchNodeBody from "./components/BatchNodeBody.jsx";
@@ -431,7 +436,15 @@ import {
 } from "./modelOptions.js";
 import {
   isRodin25Model,
+  isTripoH35Model,
   model3DFaceCount,
+  tripoH35GeometryQualities,
+  tripoH35InputError,
+  tripoH35MaxFaces,
+  tripoH35PromptLimit,
+  tripoH35Settings,
+  tripoH35TextureQualities,
+  tripoH35ViewOrder,
   normalizeModel3DGenerateType,
   normalizeModel3DModel,
   rodin25MaxInputImages,
@@ -8619,8 +8632,9 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           imageViewUrls: connected3DViewUrls(incoming),
           workflowContext: requestContext,
           model,
+          prompt: basePrompt,
           generateType: normalizeModel3DGenerateType(currentNode.data.generateType),
-          faceCount: model3DFaceCount(currentNode.data.faceCount, model)
+          faceCount: model3DFaceCount(currentNode.data.faceCount, model, currentNode.data.geometryQuality)
         });
         const { resultItems, firstNewIndex } = appendedNodeResultState(previous3DResults, [generated], "model3d");
         updateNode(currentNode.id, {
@@ -16744,17 +16758,27 @@ function NodeBody({
   }
 
   if (node.type === "model3d") {
-    const viewPorts = model3DViewInputs.map((view) => ({
-      ...view,
-      port: config.input.find((port) => port.id === view.id)
-    }));
     const settingsOpen = Boolean(node.data.settingsOpen);
     const frontInputs = [...(incoming.frontImageIn || []), ...(incoming.imageIn || [])];
     const frontConnected = Boolean(frontInputs.length);
     const selectedModel = normalizeModel3DModel(node.data.model);
     const rodinSelected = isRodin25Model(selectedModel);
+    const tripoSelected = isTripoH35Model(selectedModel);
+    const tripoFalSelected = normalizeModelProviderPreferences(modelProviderPreferences).model3d === "fal";
+    const { geometryQuality, textureQuality } = tripoH35Settings(node.data);
+    const tripoViews = tripoSelected ? connected3DViewUrls(incoming) : {};
+    const tripoHasImages = Boolean(Object.keys(tripoViews).length);
+    const tripoError = tripoSelected && (tripoFalSelected ? tripoH35InputError(tripoViews, node.data.prompt)
+      : "Choose Fal in Settings > Model Providers > 3D Model.");
+    const viewPorts = model3DViewInputs
+      .filter(view => !tripoSelected || tripoH35ViewOrder.includes(view.view) || incoming[view.id]?.length)
+      .map(view => ({ ...view, port: config.input.find(port => port.id === view.id) }));
+    if (tripoSelected) {
+      const order = [...tripoH35ViewOrder, "top", "bottom", "leftFront", "rightFront"];
+      viewPorts.sort((a, b) => order.indexOf(a.view) - order.indexOf(b.view));
+    }
     const generateType = normalizeModel3DGenerateType(node.data.generateType);
-    const faceCount = model3DFaceCount(node.data.faceCount, selectedModel);
+    const faceCount = model3DFaceCount(node.data.faceCount, selectedModel, geometryQuality);
     const pbrEnabled = node.data.enablePbr !== false;
 
     return (
@@ -16803,6 +16827,7 @@ function NodeBody({
               ))}
           </div>
         )}
+        {tripoSelected && <GenerationProgress scope={generationScope} nodeId={node.id} nodeStatus={node.data.status} />}
         <div className="model3d-action-row">
           <label className="model3d-open-button" title="Open GLB">
             <FolderOpen size={15} />
@@ -16817,7 +16842,7 @@ function NodeBody({
               }}
             />
           </label>
-          <button className="run-node-button" onClick={() => onRun(node)} disabled={running || !frontConnected}>
+          <button className="run-node-button" onClick={() => onRun(node)} disabled={running || (tripoSelected ? Boolean(tripoError) : !frontConnected)}>
             {running ? "Running 3D..." : "Run 3D"}
           </button>
         </div>
@@ -16825,15 +16850,20 @@ function NodeBody({
           <summary>Settings</summary>
           <NodeRow label="Model">
             <select
+              aria-label="3D Model"
               value={selectedModel}
               onChange={(event) => {
                 const model = normalizeModel3DModel(event.target.value);
-                onUpdate(node.id, { model, faceCount: model3DFaceCount(faceCount, model) });
+                onUpdate(node.id, { model, faceCount: model3DFaceCount(faceCount, model, geometryQuality) });
               }}
             >
-              {model3DOptions.map((model) => <option key={model}>{model}</option>)}
+              {model3DOptions.map(model => <option key={model} disabled={isTripoH35Model(model) && !tripoFalSelected}>{model}</option>)}
             </select>
           </NodeRow>
+          {tripoSelected && !tripoHasImages && <NodeRow label="Prompt">
+            <textarea aria-label="Tripo prompt" maxLength={tripoH35PromptLimit} value={node.data.prompt || ""}
+              placeholder="Describe the object" onChange={event => onUpdate(node.id, { prompt: event.target.value })} />
+          </NodeRow>}
           {viewPorts.map((view) => {
             const items = view.id === "frontImageIn" ? frontInputs : incoming[view.id] || [];
             const connected = Boolean(items.length);
@@ -16859,6 +16889,21 @@ function NodeBody({
               <span />
             </button>
           </NodeRow>
+          {tripoSelected && <>
+            <NodeRow label="Geometry Quality">
+              <select aria-label="Tripo geometry quality" value={geometryQuality} onChange={event => {
+                const quality = event.target.value;
+                onUpdate(node.id, { geometryQuality: quality, faceCount: model3DFaceCount(faceCount, selectedModel, quality) });
+              }}>
+                {tripoH35GeometryQualities.map(quality => <option key={quality} value={quality}>{quality === "standard" ? "Standard" : "Detailed"}</option>)}
+              </select>
+            </NodeRow>
+            {generateType !== "Geometry" && <NodeRow label="Texture Quality">
+              <select aria-label="Tripo texture quality" value={textureQuality} onChange={event => onUpdate(node.id, { textureQuality: event.target.value })}>
+                {tripoH35TextureQualities.map(quality => <option key={quality} value={quality}>{quality[0].toUpperCase() + quality.slice(1)}</option>)}
+              </select>
+            </NodeRow>}
+          </>}
           {rodinSelected ? (
             <NodeRow label="Mesh">
               <select
@@ -16875,17 +16920,20 @@ function NodeBody({
             <NodeRow label="Faces">
               <input
                 type="number"
-                min="40000"
-                max="1500000"
-                step="10000"
+                aria-label="Face limit"
+                min={tripoSelected ? 1000 : 40000}
+                max={tripoSelected ? tripoH35MaxFaces(geometryQuality) : 1500000}
+                step={tripoSelected ? 1000 : 10000}
                 value={faceCount}
                 onChange={(event) => onUpdate(node.id, { faceCount: event.target.value })}
               />
             </NodeRow>
           )}
         </details>
+        {tripoError && <small className="upload-status">{tripoError}</small>}
         <NodeAbout>
-          {model3DDescription}{rodinSelected ? ` Rodin accepts up to ${rodin25MaxInputImages} connected views.` : ""}
+          {tripoSelected ? "Tripo H3.5 runs on Fal. Use a text prompt, a Front image, or multiple views in Front, Left, Back, Right order."
+            : model3DDescription + (rodinSelected ? ` Rodin accepts up to ${rodin25MaxInputImages} connected views.` : "")}
         </NodeAbout>
       </div>
     );
@@ -17183,6 +17231,7 @@ function NodeBody({
   const isFlux3Max = isFlux3MaxModel(node.data.model);
   const isGeminiOmni = isGeminiOmniModel(node.data.model);
   const isMinimaxH3 = isMinimaxH3Model(node.data.model);
+  const isHappyWan = isHappyWanModel(node.data.model);
   const isMagi2 = isMagi2Model(node.data.model);
   const minimaxH3Provider = normalizeModelProviderPreferences(modelProviderPreferences).minimaxH3;
   const activeMinimaxH3ResolutionOptions = minimaxH3ResolutionOptionsForProvider(minimaxH3Provider);
@@ -17221,7 +17270,7 @@ function NodeBody({
     videos: { length: minimaxH3VideoCount },
     audios: { length: minimaxH3AudioCount }
   });
-  const multimodalLimits = isMagi2 ? magi2Limits : minimaxH3ReferenceLimits;
+  const multimodalLimits = isHappyWan ? happyWanLimits : isMagi2 ? magi2Limits : minimaxH3ReferenceLimits;
   const minimaxH3AspectRatioOptions = activeMinimaxH3Route === "reference-to-video"
     ? minimaxH3ReferenceAspectRatioOptions
     : minimaxH3TextAspectRatioOptions;
@@ -17265,6 +17314,26 @@ function NodeBody({
       providerAvailability: modelProviderAvailability
     })
   };
+  const happyWanAction = normalizeHappyWanAction(node.data.happyWanAction);
+  const happyWanDirectorExtends = isHappyWan && filmDirectorReferenceVideoMode(
+    connectedDirectorPackageSource(incoming.directorIn)?.data?.skillDirectorReferenceVideoOptions
+  ) === "extend";
+  const happyWanContext = {
+    provider: videoRunOptions.provider,
+    action: happyWanDirectorExtends ? "extend" : happyWanAction,
+    start: videoRunOptions.startFrameCount,
+    end: videoRunOptions.endFrameCount,
+    images: minimaxH3ImageCount,
+    videos: minimaxH3VideoCount,
+    audios: minimaxH3AudioCount
+  };
+  const activeHappyWanRoute = isHappyWan ? happyWanRoute(happyWanContext) : "";
+  const happyWanError = isHappyWan && happyWanMediaError(happyWanContext);
+  const happyWanUsesSource = activeHappyWanRoute === "edit-video" || activeHappyWanRoute === "extend-video";
+  const happyWanDuration = isHappyWan ? normalizeHappyWanDuration(node.data.duration) : null;
+  const runLabel = seedanceDraft ? "Run Draft (480p)"
+    : seedanceEditing || activeHappyWanRoute === "edit-video" ? "Edit Video"
+      : activeHappyWanRoute === "extend-video" ? "Extend Video" : "Run Video";
   const settingsOpen = node.data.settingsOpen !== false;
   const collapsedPorts = isKling4
     ? [promptPort, startFramePort, endFramePort, referenceImagePort]
@@ -17325,10 +17394,10 @@ function NodeBody({
       {finishableDrafts.length > 0 && (finishableDrafts.length > 1 || !selectedDraft || completedDraft) && (
         <SeedanceDraftBatchPicker key={node.id} drafts={finishableDrafts} running={running} onFinish={(finishDraftReceiptIds, finishDraftResolution) => onRun(node, { finishDraftReceiptIds, finishDraftResolution })} />
       )}
-      <button className="run-node-button" onClick={() => onRun(node)} disabled={running || node.data.characterVoiceBusy || !hasVideoPrompt || draftUnavailable || editingUnavailable}>
+      <button className="run-node-button" onClick={() => onRun(node)} disabled={running || node.data.characterVoiceBusy || !hasVideoPrompt || draftUnavailable || editingUnavailable || Boolean(happyWanError)}>
         {running
           ? `Running ${formatNodeBatchCount(isSam3Video ? 1 : node.data.batchCount)}...`
-          : <RunPriceLabel label={seedanceDraft ? "Run Draft (480p)" : seedanceEditing ? "Edit Video" : "Run Video"} options={{ ...videoRunOptions, kind: "video" }} visible={showPriceSnapshot} />}
+          : <RunPriceLabel label={runLabel} options={{ ...videoRunOptions, kind: "video" }} visible={showPriceSnapshot} />}
       </button>
       <OutputPortRow node={node} port={outputPort} label="Video output" onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys} />
       <OutputPortRow node={node} port={config.output.find((port) => port.id === embeddedAudioOutputPortId)} label="Audio output" onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys} />
@@ -17578,7 +17647,7 @@ function NodeBody({
               </button>
             </NodeRow>
           </>
-        ) : (isMinimaxH3 || isMagi2) ? (
+        ) : (isMinimaxH3 || isMagi2 || isHappyWan) ? (
           <>
             <NodeRow label="Start Frame" inputPort={settingsOpen ? startFramePort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
               <button className={incoming.startFrameIn?.length ? "connected-field" : ""}>{connectedSummary(incoming.startFrameIn, "Optional image")}</button>
@@ -17598,7 +17667,46 @@ function NodeBody({
             <NodeRow label="Character" inputPort={settingsOpen ? characterPort : null} node={node} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys}>
               <button className={displayIncoming.characterIn?.length ? "connected-field" : ""}>{connectedSummary(displayIncoming.characterIn, "Optional character")}</button>
             </NodeRow>
-            {isMagi2 ? <>
+            {isHappyWan ? <>
+              {(minimaxH3VideoCount > 0 || happyWanAction !== "reference" || happyWanDirectorExtends) && (
+                <NodeRow label="Connected Video">
+                  <div className="happywan-video-actions" role="group" aria-label="HappyWan video action">
+                    {Object.entries(happyWanActions).map(([action, label]) => (
+                      <button key={action} type="button" aria-pressed={happyWanContext.action === action}
+                        disabled={running || happyWanDirectorExtends} onClick={() => onUpdate(node.id, { happyWanAction: action })}>{label}</button>
+                    ))}
+                  </div>
+                </NodeRow>
+              )}
+              {happyWanUsesSource && <small className="upload-status">The first connected video is the source clip.{activeHappyWanRoute === "extend-video" && " Output is the new continuation."}</small>}
+              <NodeRow label="Duration">
+                {activeHappyWanRoute === "edit-video" ? <span>Source video</span> : (
+                  <select aria-label="HappyWan duration" value={happyWanDuration === null ? "Auto" : `${happyWanDuration} seconds`}
+                    onChange={(event) => onUpdate(node.id, { duration: event.target.value })}>
+                    {happyWanDurationOptions.map(option => <option key={option}>{option}</option>)}
+                  </select>
+                )}
+              </NodeRow>
+              <NodeRow label="Resolution">
+                <select aria-label="HappyWan resolution" value={normalizeHappyWanResolution(node.data.resolution)}
+                  onChange={(event) => onUpdate(node.id, { resolution: event.target.value })}>
+                  {happyWanResolutions.map(option => <option key={option}>{option}</option>)}
+                </select>
+              </NodeRow>
+              <NodeRow label="Aspect Ratio">
+                {happyWanUsesSource ? <span>Source video</span> : (
+                  <select aria-label="HappyWan aspect ratio" value={normalizeHappyWanAspectRatio(node.data.aspectRatio)}
+                    onChange={(event) => onUpdate(node.id, { aspectRatio: event.target.value })}>
+                    {happyWanAspectRatios.map(option => <option key={option}>{option}</option>)}
+                  </select>
+                )}
+              </NodeRow>
+              <NodeRow label="Generate Audio">
+                <button type="button" aria-label="Generate HappyWan audio" aria-pressed={node.data.generateAudio !== false}
+                  className={`node-toggle ${node.data.generateAudio !== false ? "enabled" : ""}`}
+                  onClick={() => onUpdate(node.id, { generateAudio: node.data.generateAudio === false })}><span /></button>
+              </NodeRow>
+            </> : isMagi2 ? <>
               <NodeRow label="Duration">
                 <select aria-label="MAGI-2 duration" value={`${normalizeMagi2Duration(node.data.duration)} seconds`} onChange={(event) => onUpdate(node.id, { duration: event.target.value })}>
                   {magi2DurationOptions.map(option => <option key={option}>{option}</option>)}
@@ -17826,6 +17934,9 @@ function NodeBody({
       {isAurora && <small className="upload-status model-status-note">lipsync model</small>}
       {isHappyHorse && <small className="upload-status model-status-note">reference image model</small>}
       {isWan27Reference && <small className="upload-status model-status-note">multi-reference image/video model</small>}
+      {isHappyWan && <small className="upload-status model-status-note">
+        {happyWanError || `${videoRunOptions.provider === "atlas" ? "Atlas Cloud" : videoRunOptions.provider === "fal" ? "Fal" : "Choose Fal or Atlas Cloud"} · ${happyWanRoutes[activeHappyWanRoute]}`}
+      </small>}
       {isMagi2 && <small className="upload-status model-status-note">Atlas Cloud · {magiRoute.replaceAll("-", " ")} · native audio</small>}
       {isMinimaxH3 && <small className="upload-status model-status-note">{activeMinimaxH3Route.replaceAll("-", " ")} · native audio</small>}
       {isGeminiOmni && <small className="upload-status model-status-note">Provider selected in Settings · preview</small>}
@@ -20056,7 +20167,7 @@ function isAuroraModel(model) {
 
 function isHappyHorseModel(model) {
   const normalized = String(model || "").toLowerCase();
-  return normalized.includes("happy") || normalized.includes("horse") || normalized.includes("alibaba");
+  return !isHappyWanModel(model) && (normalized.includes("happy") || normalized.includes("horse") || normalized.includes("alibaba"));
 }
 
 function isKlingO3Model(model) {
@@ -20093,7 +20204,7 @@ function videoModelUnsupportedInputMessage(model, portId) {
   if (isKling4Model(model)) return "Kling 4.0 Image-to-Video accepts Start Frame, End Frame and ordered middle images only.";
   if (isFlux3MaxModel(model)) return "FLUX 3 Max accepts a prompt and up to 10 positioned keyframes. Director input is not supported.";
   if (portId === "directorIn" && !videoModelSupportsFilmDirector(model)) {
-    return "Director is available only for Seedance 2.0, Seedance 2.5, MiniMax H3, Kling O3 Pro, Kling O3 4K, and Gemini Omni Flash.";
+    return "Director is available only for Seedance 2.0, Seedance 2.5, MiniMax H3, HappyWan, MAGI-2, Kling O3 Pro, Kling O3 4K, and Gemini Omni Flash.";
   }
   if (isGeminiOmniModel(model) && portId === "endFrameIn") return "Gemini Omni Flash preview does not support end-frame interpolation.";
   if (isGeminiOmniModel(model) && portId === "referenceAudioIn") return "Gemini Omni Flash preview does not support uploaded audio references.";
@@ -20107,6 +20218,17 @@ function videoModelUnsupportedCharacterMessage(model) {
 }
 
 function videoModelSelectionPatch(data = {}, model) {
+  if (isHappyWanModel(model)) {
+    const preserve = isHappyWanModel(data.model);
+    const duration = normalizeHappyWanDuration(preserve ? data.duration : undefined);
+    return {
+      model, duration: duration === null ? "Auto" : `${duration} seconds`,
+      resolution: normalizeHappyWanResolution(preserve ? data.resolution : undefined),
+      aspectRatio: normalizeHappyWanAspectRatio(preserve ? data.aspectRatio : undefined),
+      happyWanAction: preserve ? normalizeHappyWanAction(data.happyWanAction) : "reference",
+      generateAudio: !preserve || data.generateAudio !== false, characterVoiceMode: "off"
+    };
+  }
   if (isMagi2Model(model)) {
     const preserve = isMagi2Model(data.model);
     return { model, duration: `${preserve ? normalizeMagi2Duration(data.duration) : 5} seconds`,
@@ -23339,7 +23461,7 @@ function connected3DViewUrls(incoming = {}) {
 
 function videoModelRequestForNode({ node, prompt, incoming, incomingByNode, projectId, projectName, workflowContext, index = 0 }) {
   const characterConnections = videoModelSupportsCharacterInput(node.data.model) ? incoming.characterIn : [];
-  const exactDialogue = !isMagi2Model(node.data.model) && videoCharacterVoiceMode(node.data) === "dialogue";
+  const exactDialogue = !isMagi2Model(node.data.model) && !isHappyWanModel(node.data.model) && videoCharacterVoiceMode(node.data) === "dialogue";
   const exactAudioInputs = (incoming.referenceAudioIn || []).filter(({ source }) => ["audio", "audioModel"].includes(source.type));
   const exactDialogueAudioUrl = exactDialogue ? connectedAudioUrls(exactAudioInputs)[0] || "" : "";
 
@@ -23371,7 +23493,7 @@ function videoModelRequestForNode({ node, prompt, incoming, incomingByNode, proj
     characterReferenceUrls: characterReferences.map(item => item.url), characterReferenceLabels: characterReferences.map(item => item.label),
     referenceVideoUrls: referenceVideoItems.map(item => item.url), referenceVideoLabels: referenceVideoItems.map(item => item.label),
     referenceAudioUrls: referenceAudioItems.map(item => item.url), referenceAudioLabels: referenceAudioItems.map(item => item.label),
-    exactDialogueAudioUrl: exactAudioInputs.length === 1 ? exactDialogueAudioUrl : "", exactDialogueAudio: exactDialogue, filmDirector: directorPackageForVideo(directorSource, incomingByNode), characterDialogue: !isMagi2Model(node.data.model) && videoCharacterVoiceMode(node.data) === "samples" ? directorDialoguePackage(node.data, incoming.characterIn || [], node.id) : null, outputTargetIndex: String(index + 1) }), ...(fluxFrames !== undefined ? { flux3MaxKeyframes: fluxFrames, referenceImageUrls: [] } : {}) };
+    exactDialogueAudioUrl: exactAudioInputs.length === 1 ? exactDialogueAudioUrl : "", exactDialogueAudio: exactDialogue, filmDirector: directorPackageForVideo(directorSource, incomingByNode), characterDialogue: !isMagi2Model(node.data.model) && !isHappyWanModel(node.data.model) && videoCharacterVoiceMode(node.data) === "samples" ? directorDialoguePackage(node.data, incoming.characterIn || [], node.id) : null, outputTargetIndex: String(index + 1) }), ...(fluxFrames !== undefined ? { flux3MaxKeyframes: fluxFrames, referenceImageUrls: [] } : {}) };
 }
 
 async function runVideoModelGeneration({ node, prompt, incoming, incomingByNode, projectId, projectName, workflowContext, index, generationGroupId, batchTotal = 1 }) {
@@ -26348,7 +26470,8 @@ function normalizeModel3DData(data = {}) {
     model,
     generateType: normalizeModel3DGenerateType(data.generateType),
     enablePbr: data.enablePbr !== false,
-    faceCount: model3DFaceCount(data.faceCount, model),
+    ...(isTripoH35Model(model) && tripoH35Settings(data)),
+    faceCount: model3DFaceCount(data.faceCount, model, data.geometryQuality),
     resultType: "model3d",
     batchCount: "1"
   };

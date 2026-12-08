@@ -1,3 +1,5 @@
+import { isTripoH35Model } from "../model3D.js";
+import { isHappyWanModel } from "../happyWan.js";
 import { isMagi2Model } from "../magi2.js";
 import { isSeedance25Model } from "../seedance25.js";
 import { isFlux3MaxModel } from "../flux3Max.js";
@@ -468,9 +470,9 @@ export const generationApi = {
   },
 
   async generateNodeVideo(body) {
-    if (isMagi2Model(body.model)) {
+    if (isMagi2Model(body.model) || isHappyWanModel(body.model)) {
       const { response, data } = await nodeApi.generateVideo(body);
-      return ensureOk(response, data, "MAGI-2 generation failed.");
+      return ensureOk(response, data, `${body.model} generation failed.`);
     }
     return postJson("/api/node/generate-video", body, "Video generation failed.");
   }
@@ -615,11 +617,21 @@ export const nodeApi = {
     return fetchJsonApi("/api/node/storyboard-export-board", jsonBody(body), label);
   },
 
-  generate3d(body, label = "3D generation") {
+  async generate3d(body, label = "3D generation") {
+    if (isTripoH35Model(body.model)) {
+      const health = await getJson("/api/health", "Could not verify Tripo H3.5 support.");
+      if (!health.routes?.tripoH35) throw new Error("Restart the NewtNode backend to activate Tripo H3.5. No generation was submitted.");
+      return fetchJsonApi("/api/node/generate-3d", jsonBody(body), label, { retryLocalApi: false });
+    }
     return fetchJsonApi("/api/node/generate-3d", jsonBody(body), label);
   },
 
   async generateVideo(body, label = "Video generation") {
+    if (isHappyWanModel(body.model)) {
+      const health = await getJson("/api/health", "Could not verify HappyWan support.");
+      if (!health.routes?.happyWan) throw new Error("Restart the NewtNode backend to activate HappyWan. No generation was submitted.");
+      return fetchJsonApi("/api/node/generate-video", jsonBody(body), label, { retryLocalApi: false });
+    }
     if (isMagi2Model(body.model)) {
       const health = await getJson("/api/health", "Could not verify MAGI-2 support.");
       if (!health.routes?.magi2) throw new Error("Restart the NewtNode backend to activate MAGI-2. No generation was submitted.");

@@ -1,3 +1,4 @@
+import { isTripoH35Model, tripoH35InputError, tripoH35Settings } from "../model3D.js";
 import { nodeApi } from "../api/newtApi.js";
 import { characterSheetGenerationSettings } from "../characterSheetModels.js";
 import { workflowContextPayload } from "../workflowContext.js";
@@ -212,10 +213,13 @@ function coverageOutputFileNameBase(title, index, label) {
   return `${safeTitle}_${String(index + 1).padStart(2, "0")}_${safeLabel}`;
 }
 
-export async function run3DModelGeneration({ node, imageViewUrls, workflowContext, model, generateType, faceCount }) {
-  if (!imageViewUrls.front) throw new Error("Connect a front image to the 3D node.");
+export async function run3DModelGeneration({ node, imageViewUrls, workflowContext, model, generateType, faceCount, prompt = "" }) {
+  const tripo = isTripoH35Model(model);
+  const error = tripo ? tripoH35InputError(imageViewUrls, prompt) : !imageViewUrls.front ? "Connect a front image to the 3D node." : "";
+  if (error) throw new Error(error);
 
-  const { response, data } = await nodeApi.generate3d({
+  const payload = {
+    ...(tripo && { prompt, ...tripoH35Settings(node.data) }),
     model,
     imageViewUrls,
     generateType,
@@ -224,7 +228,10 @@ export async function run3DModelGeneration({ node, imageViewUrls, workflowContex
     ...workflowContextPayload(workflowContext),
     nodeId: node.id,
     nodeTitle: node.data.title
-  });
+  };
+  const { response, data } = tripo ? await runTrackedGeneration({
+    scope: remoteVideoScope(workflowContext), nodeId: node.id, nodeTitle: node.data.title, kind: "3D", label: model
+  }, progress => nodeApi.generate3d({ ...payload, ...progress })) : await nodeApi.generate3d(payload);
   if (!response.ok) throw new Error(data.error || "3D generation failed.");
 
   return {

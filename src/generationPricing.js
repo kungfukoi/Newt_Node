@@ -1,3 +1,4 @@
+import { isHappyWanModel, estimateHappyWanCost } from "./happyWan.js";
 import { isMagi2Model, estimateMagi2Cost } from "./magi2.js";
 import { isKling4Model } from "./kling4.js";
 import { isFlux3Model, estimateFlux3Cost } from "./flux3.js";
@@ -63,6 +64,7 @@ export function generationProviderForModel({
 
   if (mediaType === "video") {
     if (normalized.includes("seedance")) return preferences.seedance;
+    if (isHappyWanModel(model)) return ["fal", "atlas"].includes(preferences.veo) ? preferences.veo : null;
     if (isMagi2Model(model)) return preferences.veo === "atlas" ? "atlas" : null;
     if (isMinimaxH3Model(model)) return preferences.minimaxH3;
     if (normalized.includes("gemini") && normalized.includes("omni")) return preferences.veo;
@@ -167,7 +169,10 @@ export function estimateVideoRunCost({
   if (seconds === null) return null;
   let unitCost = null;
 
-  if (isMagi2Model(model)) {
+  if (isHappyWanModel(model)) {
+    unitCost = ["fal", "atlas"].includes(provider) && !hasVideoReference
+      ? estimateHappyWanCost({ provider, resolution, outputSeconds: seconds }).amountUsd : null;
+  } else if (isMagi2Model(model)) {
     unitCost = provider === "atlas" ? estimateMagi2Cost(seconds).amountUsd : null;
   } else if (model === "Seedance 2.0" || isSeedance25Model(model)) {
     if (provider === "atlas") {
@@ -276,6 +281,11 @@ export function generationEstimate(raw) {
   const cached = getGenerationQuote(options);
   if (cached) return cached;
   const amountUsd = options.kind === "video" ? estimateVideoRunCost(options) : estimateImageRunCost(options);
+  if (options.kind === "video" && isHappyWanModel(options.model)) {
+    const cost = estimateHappyWanCost({ provider: options.provider, resolution: options.resolution,
+      outputSeconds: options.hasVideoReference ? null : durationSeconds(options.duration) });
+    return { ...cost, amountUsd };
+  }
   if(options.provider === "atlas") {
     const cost = options.kind === "video" ? estimateAtlasVideoCost(options) : estimateAtlasImageCost(options);
     return {...cost,amountUsd,pricingStatus:cost.pricingStatus || (amountUsd==null ? "unavailable" : "bundled")};

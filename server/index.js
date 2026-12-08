@@ -18,6 +18,8 @@ import { ideogramVectorCost, ideogramVectorRates } from "../src/ideogramVector.j
 import { createCameraCoverageService, registerCameraCoverageRoutes } from "./camera-coverage.js";
 import { registerStoryboardScriptRoutes } from "./routes/storyboardScripts.js";
 import { scriptFileByteLimit } from "../src/storyboardScriptImport.js";
+import { isHappyWanModel, happyWanModelName, estimateHappyWanCost } from "../src/happyWan.js";
+import { generateHappyWan } from "./happy-wan.js";
 import { isMagi2Model, magi2ModelName } from "../src/magi2.js";
 import { generateMagi2, requireMagi2Provider } from "./magi2.js";
 import { isKling4Model, kling4Endpoints } from "../src/kling4.js";
@@ -219,7 +221,11 @@ import { normalizeCompositeLayers, compositeLayerLimit } from "../src/compositeL
 import { buildCompositeStackArgs } from "./composite-stack.js";
 import {
   buildRodin25FalInput,
+  buildTripoH35FalRequest,
+  estimateTripoH35Cost,
   isRodin25Model,
+  isTripoH35Model,
+  tripoH35InputError,
   model3DFaceCount,
   model3DViewOrder,
   normalizeModel3DGenerateType,
@@ -605,6 +611,7 @@ const videoModelNames = {
   seedance: "Seedance 2.0",
   seedance25: seedance25ModelName,
   minimaxH3: minimaxH3ModelName,
+  happyWan: happyWanModelName,
   magi2: magi2ModelName,
   kling4: "Kling 4.0 Image-to-Video",
   klingO3Pro: "Kling O3 Pro",
@@ -619,6 +626,7 @@ const videoModelOptions = [
   videoModelNames.seedance,
   videoModelNames.seedance25,
   videoModelNames.minimaxH3,
+  videoModelNames.happyWan,
   videoModelNames.magi2,
   videoModelNames.kling4,
   videoModelNames.klingO3Pro,
@@ -1432,6 +1440,8 @@ function buildHealthPayload() {
       imageObjectSelection: true,
       ideogram45: true,
       kling4ImageToVideo: true,
+      happyWan: true,
+      tripoH35: true,
       magi2: true,
       flux3Max: true,
       kreaModelProviders: true,
@@ -7081,6 +7091,8 @@ const handleVideoGeneration = durableVideoRequestHandler(async (req, res) => {
       res.json = value => json({ ...value, ...(dialogueAudio?.cues ? { directorDialogueAudio: dialogueAudio } : { characterVoiceReferences: dialogueAudio?.references }) });
     }
     const seedance25 = isSeedance25Model(selectedVideoModel.displayName);
+    if (selectedVideoModel.provider === "happywan") return await runHappyWanVideo(req, res, prompt);
+
     const generalVideoModels = providerSupportedModels("veo", "fal");
     if (generalVideoModels.includes(selectedVideoModel.displayName)) {
       const provider = runtimeModelProviderPreferences.veo;
@@ -8786,6 +8798,61 @@ async function runKlingO3Video(req, res, { prompt, selectedVideoModel, variant =
   });
 }
 
+async function runHappyWanVideo(req, res, prompt) {
+  const provider = runtimeModelProviderPreferences.veo;
+  if (provider !== "fal" && provider !== "atlas") throw httpError(400, "HappyWan requires Fal or Atlas Cloud. Choose one in Settings > Model Providers > Video Model.");
+  const atlas = provider === "atlas";
+  const key = atlas ? process.env.ATLAS_API_KEY : process.env.FAL_KEY;
+  if (!key) throw httpError(400, missingModelProviderApiKeyMessage(happyWanModelName, provider));
+  const providerName = atlas ? "Atlas Cloud" : "fal.ai";
+  req.videoStorageFallback = (await verifySeedanceVideoOutput(req.body))?.fallback === true;
+  const atlasClient = atlas ? createAtlasClient({
+    onProgress: ({ status, requestId }) => {
+      const queued = status === "created" || status === "queued";
+      updateCurrentGenerationProgress({ status: queued ? "queued" : "running",
+        phase: queued ? "queued" : status === "completed" || status === "succeeded" ? "finalizing" : "generating",
+        requestId, providerStatus: status, message: `Atlas Cloud: ${status || "processing"}` });
+    }
+  }) : null;
+  const { result, endpoint, route, submittedPrompt, settings } = await generateHappyWan(req.body, {
+    provider, prompt, isManagedUrl: isLocalAssetUrl,
+    inspectAsset: async (url, kind) => {
+      const { filePath, fileName } = await resolveLocalAssetPathFromUrl(url);
+      const file = await stat(filePath);
+      const metadata = kind === "image" ? {} : await probeVideoFile(filePath);
+      return { fileName, bytes: file.size, mimeType: mimeForExtension(path.extname(fileName)), ...metadata };
+    },
+    upload: async url => {
+      updateCurrentGenerationProgress({ status: "running", phase: "uploading", message: `Uploading HappyWan media to ${providerName}` });
+      return atlas ? atlasClient.upload(await readLocalAsset(url), key) : uploadLocalOutputToFal(url);
+    },
+    submit: async (endpoint, input) => {
+      if (!atlas) {
+        const submitted = await subscribeFal(endpoint, { input });
+        return { requestId: submitted.requestId, remoteVideo: submitted.data?.video, duration: submitted.data?.duration };
+      }
+      const submitted = await atlasClient.generate({ mediaType: "video", input, key });
+      return { requestId: submitted.requestId, remoteVideo: { url: submitted.url, content_type: "video/mp4" } };
+    }
+  });
+  if (!result.remoteVideo?.url) throw httpError(502, `${providerName} returned no HappyWan video URL for request ${result.requestId || "unknown"}.`);
+  const output = await downloadVideo(req, result.remoteVideo.url, `happywan-${route}`, { stripAudio: !settings.generateAudio });
+  const remoteVideo = enrichVideoMetadata(result.remoteVideo, await probeVideoFile(output.filePath));
+  const billableInputs = atlas && route === "extend-video" ? [] : settings.referenceVideoDurations;
+  const cost = estimateHappyWanCost({ provider, endpoint, resolution: settings.resolution,
+    outputSeconds: result.duration || remoteVideo.duration, inputVideoSeconds: billableInputs });
+  const history = await appendHistory({
+    id: result.requestId || randomUUID(), requestId: result.requestId, createdAt: new Date().toISOString(),
+    mediaType: "video", provider: providerName, modelName: happyWanModelName, endpoint, mode: route,
+    generationRunId: req.body.generationRunId,
+    prompt, submittedPrompt, project: projectFromBody(req.body), node: nodeFromBody(req.body),
+    keyIdentity: { fingerprint: providerKeyFingerprint(key) }, settings, cost, remoteVideo,
+    localVideo: output.publicPath, outputFileName: output.fileName, outputBytes: output.bytes
+  });
+  return res.json({ requestId: result.requestId, endpoint, provider: providerName, modelName: happyWanModelName,
+    submittedPrompt, cost: history?.cost || cost, video: { ...remoteVideo, localUrl: output.publicPath, fileName: output.fileName } });
+}
+
 async function runMagi2Video(req, res, prompt) {
   const key = process.env.ATLAS_API_KEY;
   requireMagi2Provider(runtimeModelProviderPreferences.veo, key);
@@ -9136,28 +9203,30 @@ app.post("/api/node/generate-3d", async (req, res) => {
   try {
     const modelName = normalizeModel3DModel(req.body.model);
     const rodinSelected = isRodin25Model(modelName);
+    const tripoSelected = isTripoH35Model(modelName);
     const runtimeProvider = runtimeModelProviderPreferences.model3d;
+    if (tripoSelected && runtimeProvider !== "fal") {
+      return res.status(400).json({ error: "Tripo H3.5 requires Fal in Settings > Model Providers > 3D Model." });
+    }
     if (!(runtimeProvider === "fal" ? process.env.FAL_KEY : process.env.KREA_API_KEY)) return res.status(400).json({ error: missingModelProviderApiKeyMessage("3D Model", runtimeProvider) });
 
     const imageViewUrls = normalizeModel3DImageViewUrls(req.body);
-    if (!imageViewUrls.front) {
-      return res.status(400).json({ error: "Connect a front image to the 3D node." });
-    }
+    const prompt = String(req.body.prompt || "").trim();
+    if (tripoSelected && (
+      Object.entries(req.body.imageViewUrls || {}).some(([view, url]) => url && (!model3DViewOrder.includes(view) || !isLocalAssetUrl(url))) ||
+      (Array.isArray(req.body.imageUrls) && req.body.imageUrls.some(url => !isLocalAssetUrl(url)))
+    )) return res.status(400).json({ error: "Tripo H3.5 requires managed view images. Import them into Newt first." });
+    const inputError = tripoSelected ? tripoH35InputError(imageViewUrls, prompt) : !imageViewUrls.front ? "Connect a front image to the 3D node." : "";
+    if (inputError) return res.status(400).json({ error: inputError });
     const inputImageCount = Object.keys(imageViewUrls).length;
     if (rodinSelected && inputImageCount > rodin25MaxInputImages) {
       return res.status(400).json({ error: `Rodin 2.5 accepts up to ${rodin25MaxInputImages} connected view images.` });
     }
 
-    const endpoint = runtimeProvider === "krea"
-      ? kreaEndpointForModel("model3d", modelName)
-      : rodinSelected
-      ? rodin25FalEndpoint
-      : runtimeProvider === "fal"
-        ? "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d"
-        : kreaEndpointForModel("model3d", model3DNames.hunyuanPro);
     const generateType = normalizeModel3DGenerateType(req.body.generateType);
     const enablePbr = Boolean(req.body.enablePbr) && generateType !== "Geometry";
-    const faceCount = model3DFaceCount(req.body.faceCount, modelName);
+    const faceCount = model3DFaceCount(req.body.faceCount, modelName, req.body.geometryQuality);
+    if (tripoSelected && inputImageCount) updateCurrentGenerationProgress({ phase: "uploading", message: "Uploading Tripo views to Fal" });
     const uploadedViewUrls = Object.fromEntries(
       await Promise.all(Object.entries(imageViewUrls).map(async ([view, url]) => [
         view,
@@ -9165,7 +9234,14 @@ app.post("/api/node/generate-3d", async (req, res) => {
       ]))
     );
     const uploadedImageUrls = model3DViewOrder.map((view) => uploadedViewUrls[view]).filter(Boolean);
-    const input = runtimeProvider === "krea" && rodinSelected
+    const tripo = tripoSelected ? buildTripoH35FalRequest({
+      imageViews: uploadedViewUrls, prompt, generateType, enablePbr, faceCount,
+      geometryQuality: req.body.geometryQuality, textureQuality: req.body.textureQuality
+    }) : null;
+    const endpoint = tripo?.endpoint || (runtimeProvider === "krea"
+      ? kreaEndpointForModel("model3d", modelName)
+      : rodinSelected ? rodin25FalEndpoint : "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d");
+    const input = tripo ? tripo.input : runtimeProvider === "krea" && rodinSelected
       ? { input_mode: "image", image_urls: uploadedImageUrls, generate_texture: generateType !== "Geometry" }
       : rodinSelected
       ? buildRodin25FalInput({ imageUrls: uploadedImageUrls, generateType, enablePbr, faceCount })
@@ -9193,7 +9269,7 @@ app.post("/api/node/generate-3d", async (req, res) => {
       rightFront: "right_front_image_url"
     };
 
-    if (!rodinSelected) {
+    if (!rodinSelected && !tripoSelected) {
       Object.entries(viewFields).forEach(([view, field]) => {
         if (uploadedViewUrls[view]) input[field] = uploadedViewUrls[view];
       });
@@ -9204,7 +9280,10 @@ app.post("/api/node/generate-3d", async (req, res) => {
       : await runKreaGeneration({ endpoint, input, label: modelName });
     const data = runtimeProvider === "fal" ? result?.data || {} : result.job || {};
     const kreaModelUrl = runtimeProvider === "krea" ? extractKreaJobResultUrl(result.job) : "";
-    const remoteModel = runtimeProvider === "fal"
+    const tripoGlb = tripoSelected ? normalizeFalFile(data.model_urls?.glb) ||
+      [data.model_mesh, data.model_urls?.pbr_model, data.model_urls?.base_model].map(normalizeFalFile)
+        .find(file => file?.content_type === "model/gltf-binary" || /\.glb(?:[?#]|$)/i.test(file?.url || "")) : null;
+    const remoteModel = tripoSelected ? tripoGlb : runtimeProvider === "fal"
       ? (rodinSelected ? normalizeFalFile(data.model_mesh) || normalizeFalFile(data.model_meshes?.[0]) : null) ||
         normalizeFalFile(data.model_glb) ||
         normalizeFalFile(data.model_urls?.glb) ||
@@ -9217,9 +9296,9 @@ app.post("/api/node/generate-3d", async (req, res) => {
       return res.status(502).json({ error: `${modelName} returned no GLB model.`, raw: data });
     }
 
-    const outputBaseName = rodinSelected ? "rodin-2-5" : "hunyuan-3d-pro";
+    const outputBaseName = tripoSelected ? "tripo-h3-5" : rodinSelected ? "rodin-2-5" : "hunyuan-3d-pro";
     const output = await downloadModelFile(req, remoteModel.url, outputBaseName, remoteModel.content_type || remoteModel.mimeType || remoteModel.mime_type);
-    const remoteTexturedAssets = runtimeProvider === "fal" && !rodinSelected
+    const remoteTexturedAssets = runtimeProvider === "fal" && !rodinSelected && !tripoSelected
       ? {
           glb: remoteModel,
           obj: normalizeFalFile(data.model_urls?.obj),
@@ -9245,7 +9324,7 @@ app.post("/api/node/generate-3d", async (req, res) => {
       }
     }
 
-    const estimatedCost = rodinSelected
+    const estimatedCost = tripo ? estimateTripoH35Cost(tripo) : rodinSelected
       ? estimateRodin25Cost({ generateType, enablePbr, faceCount, inputImageCount, endpoint })
       : estimateHunyuan3DProCost({ generateType, enablePbr, faceCount, inputImageCount, endpoint });
     const cost = runtimeProvider === "krea"
@@ -9258,16 +9337,17 @@ app.post("/api/node/generate-3d", async (req, res) => {
         }
       : estimatedCost;
 
-    await appendHistory({
+    const generationHistory = await appendHistory({
       id: result.requestId || randomUUID(), requestId: result.requestId,
       createdAt: new Date().toISOString(),
+      generationRunId: req.body.generationRunId,
       mediaType: "model3d",
       provider: runtimeProvider === "fal" ? "fal.ai" : "Krea",
       modelName,
       endpoint,
-      mode: "Image to 3D",
-      prompt: "Image to 3D",
-      submittedPrompt: "Image to 3D",
+      mode: tripo?.mode || "Image to 3D",
+      prompt: tripo?.input.prompt || tripo?.mode || "Image to 3D",
+      submittedPrompt: tripo?.input.prompt || tripo?.mode || "Image to 3D",
       project: projectFromBody(req.body),
       node: nodeFromBody(req.body),
       settings: {
@@ -9277,6 +9357,7 @@ app.post("/api/node/generate-3d", async (req, res) => {
         faceCount,
         imageViews: Object.keys(imageViewUrls),
         inputImageCount,
+        ...(tripo && { geometryQuality: input.geometry_quality, textureQuality: input.texture_quality ?? null, providerTaskId: data.task_id || null }),
         ...(rodinSelected
           ? {
               tier: input.tier,
@@ -9303,7 +9384,7 @@ app.post("/api/node/generate-3d", async (req, res) => {
       modelName,
       seed: data.seed,
       text: `${modelName} model generated.`,
-      cost,
+      cost: tripoSelected ? generationHistory?.cost || cost : cost,
       model: {
         ...remoteModel,
         label: `${modelName} model`,
@@ -20278,6 +20359,7 @@ function resolveUtilityVideoModel(model) {
 }
 
 function resolveVideoModel(model) {
+  if (isHappyWanModel(model)) return { provider: "happywan", displayName: happyWanModelName };
   if (isMagi2Model(model)) return { provider: "atlas-magi2", displayName: magi2ModelName, id: "sand-ai/magi-2/text-to-video" };
   if (isKling4Model(model)) return { provider: "kling-4", displayName: videoModelNames.kling4, id: kling4Endpoints.fal };
   if (isFlux3MaxModel(model)) return { provider: "fal-flux-3-max", displayName: videoModelNames.flux3Max, id: "blackforestlabs/flux-3-max/text-to-video" };

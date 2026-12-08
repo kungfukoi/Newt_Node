@@ -1,3 +1,4 @@
+import { isHappyWanModel, happyWanDurationOptions, happyWanResolutions, happyWanAspectRatios, happyWanMediaError } from "./happyWan.js";
 import { isMagi2Model, magi2DurationOptions, magi2AspectRatios } from "./magi2.js";
 import { isKling4Model, kling4DurationOptions, kling4ResolutionOptions } from "./kling4.js";
 import { startWindowLifecycle } from "./windowLifecycle.js";
@@ -264,9 +265,10 @@ function App() {
 
   const activeRoute = React.useMemo(() => {
     if (startFrame) return "Start frame";
+    if (endFrame && isHappyWanModel(videoModel)) return "End frame";
     if (references.length) return "Reference";
     return "Text";
-  }, [references.length, startFrame]);
+  }, [references.length, startFrame, endFrame, videoModel]);
 
   const imageProvider = generationProviderForModel({ model: imageModel, mediaType: "image", providerPreferences: modelProviderPreferences, providerAvailability: modelProviderAvailability });
   const activeImageAspectRatios = React.useMemo(
@@ -277,7 +279,7 @@ function App() {
     () => videoSettingsForModel(videoModel, modelProviderPreferences),
     [modelProviderPreferences, videoModel]
   );
-  const supportsVideoAudio = isMagi2Model(videoModel) || isSeedanceVideoModel(videoModel) || isKlingO3VideoModel(videoModel) || isGeminiOmniModel(videoModel);
+  const supportsVideoAudio = isHappyWanModel(videoModel) || isMagi2Model(videoModel) || isSeedanceVideoModel(videoModel) || isKlingO3VideoModel(videoModel) || isGeminiOmniModel(videoModel);
   const supportsVideoEndFrame = !isGeminiOmniModel(videoModel);
   const supportsVideoSeed = isSeedanceVideoModel(videoModel) || isHappyHorseVideoModel(videoModel) || isWan27VideoModel(videoModel) || isMinimaxH3Model(videoModel);
 
@@ -349,6 +351,14 @@ function App() {
     if (!prompt.trim()) {
       setMessage("Add a prompt first.");
       return;
+    }
+
+    if (isHappyWanModel(videoModel)) {
+      const error = happyWanMediaError({ start: Number(Boolean(startFrame)), end: Number(Boolean(endFrame)), images: references.length });
+      if (error) {
+        setMessage(error);
+        return;
+      }
     }
 
     const count = Number(videoBatchCount);
@@ -730,7 +740,7 @@ function App() {
                       label="Start frame"
                       onRemove={() => {
                         setStartFrame(null);
-                        setEndFrame(null);
+                        if (!isHappyWanModel(videoModel)) setEndFrame(null);
                       }}
                     />
                   )}
@@ -786,14 +796,14 @@ function App() {
                   onSelect={setStartFrame}
                   onClear={() => {
                     setStartFrame(null);
-                    setEndFrame(null);
+                    if (!isHappyWanModel(videoModel)) setEndFrame(null);
                   }}
                 />
 
                 {supportsVideoEndFrame && (
                   <FileChip
                     active={Boolean(endFrame)}
-                    disabled={!startFrame}
+                    disabled={!startFrame && !isHappyWanModel(videoModel)}
                     icon={<ImagePlus size={17} />}
                     label={endFrame ? "End set" : "End frame"}
                     onSelect={setEndFrame}
@@ -1164,6 +1174,10 @@ function providerAvailabilityFromSettings(settings = {}) {
 }
 
 function videoSettingsForModel(model, modelProviderPreferences = defaultModelProviderPreferences) {
+  if (isHappyWanModel(model)) {
+    const durations = happyWanDurationOptions.map(durationLabelToValue);
+    return { durations, durationValues: durations, defaultDuration: "5", resolutions: happyWanResolutions, aspectRatios: happyWanAspectRatios };
+  }
   if (isMagi2Model(model)) {
     const durations = magi2DurationOptions.map(durationLabelToValue);
     return { durations, durationValues: durations, defaultDuration: "5", resolutions: ["1080p"], aspectRatios: magi2AspectRatios };
@@ -1256,7 +1270,7 @@ function isKlingO34kVideoModel(model) {
 
 function isHappyHorseVideoModel(model) {
   const normalized = String(model || "").toLowerCase();
-  return normalized.includes("happy") || normalized.includes("horse");
+  return !isHappyWanModel(model) && (normalized.includes("happy") || normalized.includes("horse"));
 }
 
 function isWan27VideoModel(model) {

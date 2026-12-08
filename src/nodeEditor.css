@@ -10718,3 +10718,14 @@ video.newtnode-video-fallback {
 .skill-director-node-body select { color-scheme: dark; background-color: #202020; }
 .skill-director-node-body select:disabled { color: #c5c1ba; opacity: 1; }
 .skill-director-node-body select option:disabled { color: #aaa; }
+
+.happywan-video-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.happywan-video-actions button[aria-pressed="true"] {
+  border-color: var(--accent, #73d6b6);
+  color: var(--accent, #73d6b6);
+}

@@ -250,6 +250,8 @@ The general Video Model provider replaces the Veo/Google Video selector while re
 
 MAGI-2 uses the general Video Model provider preference set to Atlas Cloud. Its focused request builder selects text, start/end frames, or mixed image/video/audio references and validates them before Atlas upload. It uses the normal foreground progress, managed output, and History/Stats path; the Seedance-specific job recovery and dialogue preparation do not apply. Atlas always generates audio; Newt can strip it from the local result. The published rate is $0.08 per output second.
 
+HappyWan uses the selected Fal or Atlas Cloud Video Model provider. `src/happyWan.js` maps the connected media and source-video action to each provider's request schema. `server/happy-wan.js` validates and uploads managed inputs in order. The shared video route reports queue progress, downloads the result into the workflow, and records the actual endpoint and billable video durations in History.
+
 The normal remote-generation path is:
 
 1. `NodeEditor.jsx` gathers connected, referenced, and local node inputs.
@@ -261,7 +263,7 @@ The normal remote-generation path is:
 7. The server returns a small typed result and records reproducible history/cost metadata.
 8. `src/mediaResults.js` updates result arrays; previews and downstream nodes receive the same playable local result.
 
-The 3D path keeps shared model normalization and Rodin request construction in `src/model3D.js`. `/api/node/generate-3d` routes Hunyuan 3D 3.1 Pro through Fal or Krea and routes Rodin 2.5 through Fal or Krea using the explicit 3D Model provider setting without fallback. Krea Rodin preserves up to five input views and texture choice; its API does not expose Fal mesh tier/PBR controls. Both paths download the returned model into managed storage and record the selected model, endpoint, settings, and cost in history.
+The 3D path keeps shared model normalization and Rodin request construction in `src/model3D.js`. `/api/node/generate-3d` routes Hunyuan 3D 3.1 Pro through Fal or Krea and routes Rodin 2.5 through Fal or Krea using the explicit 3D Model provider setting without fallback. Krea Rodin preserves up to five input views and texture choice; its API does not expose Fal mesh tier/PBR controls. Tripo H3.5 uses Fal with the same 3D Model preference and selects its text, single-image, or multiview endpoint from the input. The shared pipeline downloads the GLB into managed storage and records the selected model, endpoint, settings, and cost in History.
 
 Generation progress is request-scoped in `server/generation-progress.js`, aggregated by client helpers, and rendered by `src/components/GenerationProgress.jsx`. Progress polling is shared and must not rebuild the graph on every tick. Repeated acceptance requests preserve the same run's original clock and progress; client merges also retain the earliest start timestamp.
 
