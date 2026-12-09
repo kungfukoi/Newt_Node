@@ -139,3 +139,43 @@ test("native Preview play controls never attach the node to the mouse", async ({
   }
   expect(errors).toEqual([]);
 });
+
+
+for (const scale of [0.0746, 0.13]) test(`hover scrubbing resumes at ${Math.round(scale * 100)}% after the canvas settles`, async ({ page }) => {
+  const { errors } = await openFixture(page, { fixture: {
+    nodes: [{ id: "video", type: "video", x: 20, y: 20, data: { resultUrl: "/outputs/e2e/motion.mp4", status: "complete" } },
+      { id: "viewer", type: "preview", x: 550, y: 20, data: { nodeWidth: 1236, nodeHeight: 720 } }],
+    edges: [{ id: "wire", from: { nodeId: "video", port: "videoOut" }, to: { nodeId: "viewer", port: "sourceIn" } }],
+    viewport: { x: 60, y: 60, scale }
+  } });
+  const video = page.locator('[data-node-card-id="viewer"] .preview-stage video');
+  const canvas = page.locator(".node-canvas");
+  await expect.poll(() => video.evaluate(element => element.readyState)).toBeGreaterThanOrEqual(2);
+  const moveOverVideo = async fraction => {
+    const { x, y, width, height } = await video.boundingBox();
+    await page.mouse.move(x + width * fraction, y + height / 2);
+  };
+  const time = () => video.evaluate(element => element.currentTime);
+  await moveOverVideo(0.25);
+  await expect.poll(time).toBeCloseTo(0.5, 1);
+
+  const sample = await video.evaluate(async element => {
+    const canvas = element.closest(".node-canvas");
+    const pane = canvas.querySelector(".react-flow__pane");
+    pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 8 }));
+    for (let frame = 0; frame < 8 && !canvas.classList.contains("is-navigating"); frame++) {
+      await new Promise(requestAnimationFrame);
+    }
+    const rect = element.getBoundingClientRect();
+    const before = element.currentTime;
+    element.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse",
+      clientX: rect.x + rect.width * 0.75, clientY: rect.y + rect.height / 2 }));
+    return { navigating: canvas.classList.contains("is-navigating"), before, after: element.currentTime };
+  });
+  expect(sample.navigating).toBe(true);
+  expect(sample.after).toBe(sample.before);
+  await expect(canvas).not.toHaveClass(/is-navigating/);
+  await moveOverVideo(0.75);
+  await expect.poll(time).toBeCloseTo(1.5, 1);
+  expect(errors).toEqual([]);
+});

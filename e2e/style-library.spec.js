@@ -2,6 +2,21 @@ import { test, expect } from "@playwright/test";
 import { chooseLookbookCollection, chooseLookbookSource, openFixture } from "./helpers.mjs";
 import sharp from "sharp";
 
+test("new Style nodes open with Custom Grade", async ({ page }) => {
+  const { errors } = await openFixture(page, { fixture: {
+    nodes: [{ id: "legacy-style", type: "style", x: 20, y: 20, data: { title: "Saved Style" } }],
+    edges: [], groups: [], viewport: { x: 0, y: 0, scale: 1 }
+  } });
+  const saved = page.locator('[data-node-card-id="legacy-style"]');
+  const created = page.locator('.node-card.node-type-style:not([data-node-card-id="legacy-style"])');
+  await page.locator(".node-canvas").click({ button: "right", position: { x: 550, y: 80 } });
+  await page.locator(".node-context-menu").getByRole("button", { name: "Style", exact: true }).click();
+  await expect(created.getByLabel("Grade", { exact: true })).toHaveValue("Custom");
+  await expect(created.getByText("Drop image or click to extract palette")).toBeVisible();
+  await expect(saved.getByLabel("Grade", { exact: true })).toHaveValue("None");
+  expect(errors).toEqual([]);
+});
+
 test("Look defaults to its first example, permits grade overrides and replaces the default on switch", async ({page}) => {
   const fixture={nodes:[{id:"style",type:"style",x:20,y:20,data:{title:"Style",stylePreset:"Found Footage",gradePreset:"Warm"}}],edges:[],groups:[],viewport:{x:0,y:0,scale:1}};
   const {errors}=await openFixture(page,{fixture});let analyses=0;
@@ -145,6 +160,9 @@ test("Rejected look analysis clears the progress notice and preserves the open d
 test("Lookbook keeps details open, enlarges whole examples, clears search and reuses its saved Astra description", async ({page}) => {
   const {errors}=await openFixture(page,{count:1});
   let library={version:1,revision:0,collections:[]},analyses=0;
+  await page.route("**/api/node/upload-asset", route => route.fulfill({ json: {
+    asset: { localUrl: "/outputs/e2e/managed.png", fileName: "managed.png", mimeType: "image/png" }
+  } }));
   const prompt="Preserve the requested subject. Use translucent ink washes, irregular fine contours, muted warm paper and sparse crimson accents.";
   const style={id:"wash",name:"Ink wash",sourceUrl:"https://catalog.example/library/wash",prompt:"A woman beside a tree, in delicate ink washes",examples:[{localUrl:"/outputs/e2e/example.png"},{localUrl:"/outputs/e2e/reference.png"}]};
   await page.route("**/api/style-library",route=>{if(route.request().method()==="PUT")library={...route.request().postDataJSON(),revision:library.revision+1};return route.fulfill({contentType:"application/json",body:JSON.stringify(library)});});
@@ -179,7 +197,7 @@ test("Lookbook keeps details open, enlarges whole examples, clears search and re
   await collectionDialog.getByRole("button",{name:"Create and add",exact:true}).click();
   await expect(collectionDialog).not.toBeVisible();await expect(details).toBeVisible();expect(analyses).toBe(0);
   await details.getByRole("button",{name:"Create Mood Board node",exact:true}).click();
-  await expect(details.getByRole("status")).toContainText("Copying Mood Board");
+  await expect(details.getByRole("status")).toContainText("Created Mood Board in Nodes.");
   await expect(details).toBeVisible();expect(analyses).toBe(0);
   await details.getByRole("button",{name:"Use in Style",exact:true}).click();
   await expect(details.getByRole("status")).toContainText("description is saved");

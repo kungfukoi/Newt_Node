@@ -12,6 +12,7 @@ export function buildProjectOutputItems({
   getNodeResultMediaType,
   titleFallback,
   includeInputs = false,
+  assetScope = "project",
   maxItems = defaultMaxProjectOutputItems
 }) {
   const outputMap = new Map();
@@ -19,21 +20,24 @@ export function buildProjectOutputItems({
   nodes.forEach((node) => {
     const type = getNodeResultMediaType?.(node) || "";
     if (!type) return;
-    normalizedResultItems(node.data.resultItems, node.data.resultUrl, type)
+    const outputs = normalizedResultItems(node.data.resultItems, node.data.resultUrl, type)
       .filter((item) => isLocalOutputUrl(item.url) || includeInputs && /^\/(uploads|workflow-assets)\//.test(item.url))
-      .forEach((item, index) => {
-        addProjectOutput(outputMap, {
-          managedInput: includeInputs,
-          id: `node:${node.id}:${index}:${item.url}`,
-          url: item.url,
-          thumbnailUrl: item.thumbnailUrl || "",
-          type: item.type || type,
-          label: item.label || `${node.data.title || titleFallback?.(node.type) || node.type || "Node"} ${index + 1}`,
-          fileName: item.fileName || fileNameFromLocalUrl(item.url),
-          mimeType: item.mimeType || mimeForOutputItem(item),
-          createdAt: item.createdAt || ""
-        });
-      });
+      .map((item, index) => ({
+        managedInput: includeInputs,
+        id: `node:${node.id}:${index}:${item.url}`,
+        url: item.url,
+        thumbnailUrl: item.thumbnailUrl || "",
+        type: item.type || type,
+        label: item.label || `${node.data.title || titleFallback?.(node.type) || node.type || "Node"} ${index + 1}`,
+        fileName: item.fileName || fileNameFromLocalUrl(item.url),
+        mimeType: item.mimeType || mimeForOutputItem(item),
+        createdAt: resultCreatedAt(item)
+      }));
+    // The producer appends results. Use that order when a saved result has no timestamp.
+    const inDisplayOrder = assetScope === "canvas"
+      ? [...outputs.filter(item => item.createdAt), ...outputs.filter(item => !item.createdAt).reverse()]
+      : outputs;
+    inDisplayOrder.forEach(item => addProjectOutput(outputMap, item));
   });
 
   history
@@ -60,6 +64,26 @@ export function buildProjectOutputItems({
   return [...outputMap.values()]
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
     .slice(0, maxItems);
+}
+
+function resultCreatedAt(item) {
+  if (item.createdAt) return item.createdAt;
+  if (!Number.isFinite(item.previewCompletedAt)) return "";
+  const date = new Date(item.previewCompletedAt);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}
+
+export function timestampPublishedOutputs(data, patch, createdAt) {
+  if (!Array.isArray(patch.resultItems) || !["running", "complete", "error"].includes(patch.status)) return patch;
+  const previousItems = Array.isArray(data.resultItems) ? data.resultItems : [];
+  const previous = new Map(previousItems.filter(item => item?.url).map(item => [item.url, item]));
+  if (data.resultUrl && !previous.has(data.resultUrl)) previous.set(data.resultUrl, { url: data.resultUrl });
+  return { ...patch, resultItems: patch.resultItems.map(item => {
+    if (!isLocalOutputUrl(item?.url) || resultCreatedAt(item)) return item;
+    const existing = previous.get(item.url);
+    const timestamp = existing ? resultCreatedAt(existing) : createdAt;
+    return timestamp ? { ...item, createdAt: timestamp } : item;
+  }) };
 }
 
 export function adjacentProjectOutputImage(items = [], currentItem = null, direction = 1) {

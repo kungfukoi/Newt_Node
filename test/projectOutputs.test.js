@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adjacentProjectOutputImage, buildProjectOutputItems } from "../src/projectOutputs.js";
+import { adjacentProjectOutputImage, buildProjectOutputItems, timestampPublishedOutputs } from "../src/projectOutputs.js";
 
 test("project output image navigation skips other media and wraps", () => {
   const items = [
@@ -217,4 +217,16 @@ test("unsaved workflow sessions retain their own generation history", () => {
     "/outputs/project/generation-2.png",
     "/outputs/project/generation-1.png"
   ]);
+});
+
+
+test("publishing a new generation keeps the first timestamp through batch snapshots", () => {
+  const saved = { url: "/outputs/old.png" };
+  const first = { url: "/outputs/first.png" };
+  const second = { url: "/outputs/second.png" };
+  const firstTime = "2026-12-09T00:01:00.000Z";
+  const secondTime = "2026-12-09T00:02:00.000Z";
+  const partial = timestampPublishedOutputs({ resultItems: [saved] }, { status: "running", resultItems: [saved, first] }, firstTime);
+  const final = timestampPublishedOutputs(partial, { status: "complete", resultItems: [saved, first, second] }, secondTime);
+  assert.deepEqual(final.resultItems, [saved, { ...first, createdAt: firstTime }, { ...second, createdAt: secondTime }]);
 });

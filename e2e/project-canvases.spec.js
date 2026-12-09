@@ -83,3 +83,37 @@ test('asset scope lives below drawer actions and hides with the drawer', async (
 test('canvas switching, rename, copy and reload preserve separate graphs',async({page})=>{await page.addInitScript(()=>{if(!sessionStorage.getItem('seedance-node-editor-draft-v1'))sessionStorage.setItem('seedance-node-editor-draft-v1',JSON.stringify({nodes:[{id:'a',type:'plainText',canvasId:'c1',x:10,y:10,data:{title:'Alpha',text:'First canvas'}},{id:'b',type:'plainText',canvasId:'c2',x:10,y:10,data:{title:'Beta',text:'Second canvas'}}],edges:[],groups:[],canvases:[{id:'c1',name:'One',viewport:{x:0,y:0,scale:.8}},{id:'c2',name:'Two',viewport:{x:20,y:20,scale:.7}}],activeCanvasId:'c1',viewport:{x:0,y:0,scale:.8}}))});const {errors}=await openFixture(page,{count:1});await expect(page.locator('[data-node-card-id="a"]')).toBeVisible();await expect(page.locator('[data-node-card-id="b"]')).toHaveCount(0);await page.getByRole('tab',{name:'Two',exact:true}).click();await expect(page.locator('[data-node-card-id="b"]')).toBeVisible();await expect(page.locator('[data-node-card-id="a"]')).toHaveCount(0);await page.getByRole('tab',{name:'Two',exact:true}).dblclick();await page.getByLabel('Canvas name').fill('Finish');await page.getByLabel('Canvas name').press('Enter');await page.getByRole('tab',{name:'Finish',exact:true}).click({button:'right'});await page.getByRole('menuitem',{name:'Duplicate canvas',exact:true}).click();await expect(page.getByRole('tab',{name:'Finish Copy',exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('seedance-node-editor-draft-v1')).canvases.length)).toBe(3);await page.reload();await page.getByRole('button',{name:'Nodes',exact:true}).click();await expect(page.getByRole('tab',{name:'Finish',exact:true})).toHaveAttribute('aria-selected','true');await page.getByRole('tab',{name:'One',exact:true}).click();await expect(page.locator('[data-node-card-id="a"]')).toBeVisible();expect(errors).toEqual([]);});
 
 test('undo stays on its canvas and preserves edits on another canvas',async({page})=>{await page.addInitScript(()=>{if(!sessionStorage.getItem('seedance-node-editor-draft-v1'))sessionStorage.setItem('seedance-node-editor-draft-v1',JSON.stringify({nodes:[{id:'a',type:'plainText',canvasId:'c1',x:20,y:20,data:{title:'A',text:'A'}},{id:'b',type:'plainText',canvasId:'c2',x:20,y:20,data:{title:'B',text:'B'}}],edges:[],groups:[],canvases:[{id:'c1',name:'One',viewport:{x:0,y:0,scale:.8}},{id:'c2',name:'Two',viewport:{x:0,y:0,scale:.8}}],activeCanvasId:'c1',viewport:{x:0,y:0,scale:.8}}))});await openFixture(page,{count:1});await page.getByRole('button',{name:'Show node palette',exact:true}).click();await page.getByTitle('Add Image',{exact:true}).click();await expect(page.locator('[data-node-card-id]')).toHaveCount(2);await page.getByRole('tab',{name:'Two',exact:true}).click();await page.getByTitle('Add Video',{exact:true}).click();await expect(page.locator('[data-node-card-id]')).toHaveCount(2);await page.getByRole('tab',{name:'One',exact:true}).click();await page.keyboard.press('Control+z');await expect(page.locator('[data-node-card-id]')).toHaveCount(1);await page.getByRole('tab',{name:'Two',exact:true}).click();await expect(page.locator('[data-node-card-id]')).toHaveCount(2);});
+
+
+test('Canvas Assets shows new generations above older assets', async ({ page }) => {
+  const viewport = { x: 20, y: 20, scale: 0.65 };
+  const { errors } = await openFixture(page, { fixture: {
+    canvases: [{ id: 'main', name: 'Main', viewport }, { id: 'other', name: 'Other', viewport }],
+    activeCanvasId: 'main', viewport, groups: [],
+    nodes: [
+      { id: 'model', canvasId: 'main', type: 'imageModel', x: 20, y: 20, data: {
+        model: 'Nano Banana Pro', prompt: 'A local test pattern', batchCount: 1,
+        resultUrl: '/outputs/e2e/legacy-newer.png', resultItems: [
+          { url: '/outputs/e2e/legacy-older.png', label: 'Older saved image' },
+          { url: '/outputs/e2e/legacy-newer.png', label: 'Newer saved image' }
+        ]
+      } },
+      { id: 'viewer', canvasId: 'main', type: 'preview', x: 550, y: 20, data: {} },
+      { id: 'video', canvasId: 'main', type: 'videoModel', x: 20, y: 680, data: {
+        resultUrl: '/outputs/e2e/old.mp4', resultItems: [{ url: '/outputs/e2e/old.mp4', label: 'Earlier generation',
+          previewCompletedAt: Date.UTC(2025, 0, 1) }]
+      } },
+      { id: 'other-output', canvasId: 'other', type: 'image', x: 20, y: 20, data: { resultUrl: '/outputs/e2e/other.png' } }
+    ],
+    edges: [{ id: 'wire', from: { nodeId: 'model', port: 'imageOut' }, to: { nodeId: 'viewer', port: 'sourceIn' } }]
+  } });
+  const scope = page.getByRole('combobox', { name: 'Asset scope', exact: true });
+  if (!(await scope.count())) await page.getByRole('button', { name: 'Show project outputs', exact: true }).click();
+  await scope.selectOption('canvas');
+  const thumbs = page.locator('.project-output-list .project-output-thumb');
+  const labels = () => thumbs.evaluateAll(thumbs => thumbs.map(thumb => thumb.title.split('\n')[0]));
+  await expect.poll(labels).toEqual(['Earlier generation', 'Newer saved image', 'Older saved image']);
+  await page.locator('[data-node-card-id="model"]').getByRole('button', { name: /^Run Image/ }).click();
+  await expect.poll(labels).toEqual(['Image 3', 'Earlier generation', 'Newer saved image', 'Older saved image']);
+  expect(errors).toEqual([]);
+});

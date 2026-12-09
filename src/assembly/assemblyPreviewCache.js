@@ -9,14 +9,18 @@ export function createAssemblyPreviewCache(onProgress) {
   const sources = new Map();
   const canvas = document.createElement("canvas");
   let state, signature, fps, lastIndex, cursor, direction, playing;
-  let enabled = false, suspended = false, bytes = 0, failures = 0;
+  let enabled = false, suspended = false, navigating = false, bytes = 0, failures = 0;
   let timer, job;
 
-  function stop() {
+  function cancelFill() {
     clearTimeout(timer);
     timer = undefined;
     job?.abort();
     job = undefined;
+  }
+
+  function stop() {
+    cancelFill();
     for (const source of sources.values()) releaseSource(source);
     sources.clear();
   }
@@ -30,7 +34,7 @@ export function createAssemblyPreviewCache(onProgress) {
   }
 
   function schedule(delay) {
-    if (timer !== undefined || job || !enabled || suspended || !state || lastIndex < 0 || failures >= 3) return;
+    if (timer !== undefined || job || !enabled || suspended || navigating || !state || lastIndex < 0 || failures >= 3) return;
     timer = setTimeout(() => {
       timer = undefined;
       void fill();
@@ -80,6 +84,11 @@ export function createAssemblyPreviewCache(onProgress) {
       enabled = next;
       if (enabled) schedule(140);
       else clear();
+    },
+    setNavigating(active) {
+      navigating = active;
+      if (active) cancelFill();
+      else schedule(playing ? 24 : 140);
     },
     update(nextState, time, { active, reverse, scrubbing }) {
       if (!state || state.tracks !== nextState.tracks || state.soloTrackId !== nextState.soloTrackId || state.media !== nextState.media || state.frameRate !== nextState.frameRate || state.outputWidth !== nextState.outputWidth || state.outputHeight !== nextState.outputHeight) {

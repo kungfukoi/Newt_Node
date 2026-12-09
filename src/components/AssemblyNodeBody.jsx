@@ -72,6 +72,7 @@ import { AssemblyPlaybackClock } from "../assembly/assemblyPlayback.js";
 import { clearAssemblyLiveFrame, observeAssemblyLiveFrameDemand, publishAssemblyLiveFrame } from "../assembly/assemblyLiveFrameBus.js";
 import { assemblyMediaTechnicalReadout, assemblyPlaybackPreviewLayers, assemblyPreviewElementState, assemblyPreviewMediaInstances, assemblyPreviewMediaUrl, assemblyPreviewSeekTarget, nextAssemblyPreviewEmission, requestAssemblyVideoFrame } from "../assembly/assemblyLivePreview.js";
 import { createAssemblyPreviewCache, drawAssemblyLayer } from "../assembly/assemblyPreviewCache.js";
+import { canvasIsNavigating, canvasNavigationEvent } from "../canvasNavigation.js";
 import { startAssemblyClipDrag } from "../assembly/assemblyClipDrag.js";
 import { assemblyLocalX, assemblySplitGuide, assemblyTimeAtClientX } from "../assembly/assemblyPointer.js";
 import { assemblyRulerSpacing, assemblyZoomLabel, stepAssemblyZoom } from "../assembly/assemblyZoom.js";
@@ -128,6 +129,8 @@ export function AssemblyNodeBody({
   const rulerRef = React.useRef(null);
   const canvasRef = React.useRef(null);
   const previewCacheRef = React.useRef(null);
+  const canvasNavigatingRef = React.useRef(false);
+  const pausedFrameDeferredRef = React.useRef(false);
   const mediaElementsRef = React.useRef(new Map());
   const mediaInstanceKeysRef = React.useRef(new Map());
   const mediaElementCallbacksRef = React.useRef(new Map());
@@ -180,9 +183,28 @@ export function AssemblyNodeBody({
   React.useEffect(() => {
     const cache = createAssemblyPreviewCache(setCachedFrames);
     previewCacheRef.current = cache;
+    const canvas = rootRef.current?.closest(".node-canvas");
+    let resumeFrame;
+    const onNavigation = (event) => {
+      const navigating = event.detail;
+      canvasNavigatingRef.current = navigating;
+      cache.setNavigating(navigating);
+      cancelAnimationFrame(resumeFrame);
+      if (!navigating && pausedFrameDeferredRef.current) {
+        resumeFrame = requestAnimationFrame(() => {
+          const current = timelineRef.current;
+          renderCompositionFrame(current, current.playhead, true);
+        });
+      }
+    };
+    canvasNavigatingRef.current = canvasIsNavigating(canvas);
+    cache.setNavigating(canvasNavigatingRef.current);
+    canvas?.addEventListener(canvasNavigationEvent, onNavigation);
     cache.update(timelineRef.current, timelineRef.current.playhead, {});
     const unsubscribe = observeAssemblyLiveFrameDemand(node.id, cache.setEnabled);
     return () => {
+      canvas?.removeEventListener(canvasNavigationEvent, onNavigation);
+      cancelAnimationFrame(resumeFrame);
       unsubscribe();
       cache.dispose();
       previewCacheRef.current = null;
@@ -459,6 +481,10 @@ export function AssemblyNodeBody({
     const context = canvas?.getContext?.("2d");
     if (!canvas || !context) return;
     const playing = playingRef.current;
+    if (!playing && canvasNavigatingRef.current && lastPreviewEmitRef.current !== null) {
+      pausedFrameDeferredRef.current = true;
+      return;
+    }
     const cached = previewCacheRef.current?.update(state, time, {
       active: playing,
       reverse: clockRef.current?.rate < 0,
@@ -507,8 +533,10 @@ export function AssemblyNodeBody({
 
   function publishPreviewFrame(canvas, state, time, now, cached) {
     const playing = playingRef.current;
-    const checkpoint = lastGraphPreviewCheckpointRef.current === 0 ||
-      now - lastGraphPreviewCheckpointRef.current >= graphPreviewCheckpointIntervalMs;
+    // Live playback sends the canvas directly. The first JPEG initializes viewers;
+    // later checkpoints can wait while the user moves around the graph.
+    const checkpoint = lastGraphPreviewCheckpointRef.current === 0 || (!canvasNavigatingRef.current &&
+      (pausedFrameDeferredRef.current || now - lastGraphPreviewCheckpointRef.current >= graphPreviewCheckpointIntervalMs));
     let url = "";
     if (checkpoint || !playing) {
       try {
@@ -520,6 +548,7 @@ export function AssemblyNodeBody({
     publishAssemblyLiveFrame({ nodeId: node.id, url, canvas: playing ? canvas : null,
       frameTime: time, targetFrameRate: state.frameRate, emittedAt: now, decoded: Boolean(cached) });
     if (checkpoint && url) {
+      pausedFrameDeferredRef.current = false;
       lastGraphPreviewCheckpointRef.current = now;
       onUpdate(node.id, { assemblyFrameUrl: url, assemblyFrameTime: time });
     }

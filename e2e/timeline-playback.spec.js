@@ -346,3 +346,68 @@ test('Timeline moves video layers above one another and restores their order on 
   await expect.poll(pixel).toEqual([255, 0, 0, 255]);
   expect(errors).toEqual([]);
 });
+
+
+test('Timeline keeps live previews moving and defers JPEG work during canvas navigation', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('newt.canvasShadows', 'off');
+    const toDataURL = HTMLCanvasElement.prototype.toDataURL;
+    window.timelineJpegEncodes = { checkpoints: 0, cache: 0 };
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      if (args[0] === 'image/jpeg' && this.width === 640) {
+        if (this.classList.contains('assembly-frame-canvas')) window.timelineJpegEncodes.checkpoints++;
+        else if (!this.isConnected) window.timelineJpegEncodes.cache++;
+      }
+      return toDataURL.apply(this, args);
+    };
+  });
+  const { errors } = await openFixture(page, { timeline: true, scale: 0.0746 });
+  const preview = page.locator('[data-node-card-id="viewer"]');
+  const viewerCanvas = preview.locator('.timeline-preview-live-canvas');
+  await expect.poll(() => preview.locator('img').first().evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await page.locator('[data-node-card-id="timeline"]').getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(viewerCanvas).toBeVisible();
+
+  const sample = await viewerCanvas.evaluate(async viewer => {
+    const canvas = viewer.closest('.node-canvas');
+    const pane = canvas.querySelector('.react-flow__pane');
+    const pan = deltaX => pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX }));
+    pan(8);
+    for (let frame = 0; frame < 8 && !canvas.classList.contains('is-navigating'); frame++) {
+      await new Promise(requestAnimationFrame);
+    }
+    const before = { ...window.timelineJpegEncodes };
+    const times = new Set();
+    const start = performance.now();
+    let lastPan = start;
+    let direction = -1;
+    let missingFrames = 0;
+    let settledFrames = 0;
+    while (performance.now() - start < 620) {
+      const now = await new Promise(requestAnimationFrame);
+      times.add(viewer.dataset.frameTime);
+      if (!viewer.dataset.active) missingFrames++;
+      if (!canvas.classList.contains('is-navigating')) settledFrames++;
+      if (now - lastPan > 40) {
+        pan(8 * direction);
+        direction *= -1;
+        lastPan = now;
+      }
+    }
+    return { liveFrames: times.size, missingFrames, settledFrames,
+      checkpoints: window.timelineJpegEncodes.checkpoints - before.checkpoints,
+      cache: window.timelineJpegEncodes.cache - before.cache,
+      encodesAtEnd: { ...window.timelineJpegEncodes } };
+  });
+  await testInfo.attach('navigation-preview-work', { body: JSON.stringify(sample), contentType: 'application/json' });
+  console.log('Timeline during navigation:', JSON.stringify(sample));
+  expect(sample.liveFrames).toBeGreaterThan(5);
+  expect(sample.missingFrames).toBe(0);
+  expect(sample.settledFrames).toBe(0);
+  expect(sample.checkpoints + sample.cache).toBe(0);
+
+  await expect(page.locator('.node-canvas')).not.toHaveClass(/is-navigating/);
+  await expect.poll(() => page.evaluate(() => window.timelineJpegEncodes.checkpoints + window.timelineJpegEncodes.cache))
+    .toBeGreaterThan(sample.encodesAtEnd.checkpoints + sample.encodesAtEnd.cache);
+  expect(errors).toEqual([]);
+});

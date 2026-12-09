@@ -174,6 +174,7 @@ import { NewtPresetDialog } from "./components/NewtPresetDialog.jsx";
 import { RemoteVideoAttention } from "./components/RemoteVideoAttention.jsx";
 import { NewtFlowCanvas } from "./components/NewtFlowCanvas.jsx";
 import { createViewportMotion, wheelZoomStep, isMouseWheelNotch } from "./canvasMotion.js";
+import { setCanvasNavigating } from "./canvasNavigation.js";
 import {
   Model3DViewer,
   OutputPreviewLightbox,
@@ -566,7 +567,7 @@ import {
   normalizeVideoGenerationResult,
   videoModelSupportsFilmDirector
 } from "./nodeRunners/videoModels.js";
-import { adjacentProjectOutputImage, buildProjectOutputItems } from "./projectOutputs.js";
+import { adjacentProjectOutputImage, buildProjectOutputItems, timestampPublishedOutputs } from "./projectOutputs.js";
 import { isOutputSinkConnection, outputAcceptedSourceKinds } from "./outputConnections.js";
 import { rebaseOutputPathToProjectOutputs } from "./outputPaths.js";
 import { insertOutputToken, outputSourceFileName, outputSourceNodeTitle, outputTokenOptions } from "./outputTokens.js";
@@ -1594,7 +1595,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   const projectOutputs = React.useMemo(() => {
     if (outputsCollapsed && previewLightboxSource !== "projectOutputs") return [];
     const catalog = outputScope === "canvas" ? canvasCatalogItems(outputNodes, outputCatalog.items) : outputCatalog.items;
-    return buildProjectOutputItems({ nodes: outputNodes, includeInputs: true, catalog, projectId, projectName,
+    return buildProjectOutputItems({ nodes: outputNodes, includeInputs: true, assetScope: outputScope, catalog, projectId, projectName,
       getNodeResultMediaType: nodeResultMediaType, titleFallback: configTitleFallback });
   }, [outputNodes, outputCatalog.items, projectId, projectName, outputScope, outputsCollapsed, previewLightboxSource]);
   const openPreviewLightbox = React.useCallback((item, context = {}) => {
@@ -2118,7 +2119,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
   function renderTransientViewport(nextViewport, { commitAfterMs = null, inAnimationFrame = false } = {}) {
     viewportRef.current = nextViewport;
-    canvasRef.current?.classList.add("is-navigating");
+    setCanvasNavigating(canvasRef.current, true);
     // The motion loop already runs in rAF. Draw that frame now instead of
     // placing the visible viewport one frame behind its easing calculation.
     if (inAnimationFrame) {
@@ -2157,7 +2158,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     }
     const nextViewport = viewportRef.current;
     applyViewportToCanvas(nextViewport);
-    canvasRef.current?.classList.remove("is-navigating");
+    setCanvasNavigating(canvasRef.current, false);
     setViewport((current) => (sameViewport(current, nextViewport) ? current : nextViewport));
   }
 
@@ -3006,6 +3007,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       const resetType = !files.length && !linked && !isReferenceBatchKind(batch?.data.batchMediaType);
       patch = { batchFiles: files, batchOrder: (batch?.data.batchOrder || []).filter(key => key !== id), ...(resetType ? { batchMediaType: "" } : {}) };
     }
+    const publishedAt = Array.isArray(patch.resultItems) ? new Date().toISOString() : "";
     let nextUtilityData = null;
     let nextEditData = null;
     let nextCameraData = null;
@@ -3024,7 +3026,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           ? (() => {
               const data = {
                 ...node.data,
-                ...modelGenerationResultPatch(node, patch),
+                ...modelGenerationResultPatch(node, publishedAt ? timestampPublishedOutputs(node.data, patch, publishedAt) : patch),
                 ...(node.type === "style" && patch.precisePalette ? { precisePalette: { ...node.data.precisePalette, ...patch.precisePalette } } : {})
               };
               if (node.type === "utility") nextUtilityData = data;
@@ -5801,6 +5803,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       return;
     }
 
+    if (!dragState && !draftEdge) return;
     const pointer = screenToScene(event.clientX, event.clientY);
 
     if (dragState?.type === "nodes") {
@@ -7027,7 +7030,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     window.cancelAnimationFrame(viewportRenderFrameRef.current);
     viewportCommitTimerRef.current = null;
     viewportRenderFrameRef.current = null;
-    canvasRef.current?.classList.remove("is-navigating");
+    setCanvasNavigating(canvasRef.current, false);
     canvasRef.current?.querySelectorAll("video,audio").forEach(media => media.pause());
     const previous = activeCanvasRef.current, previousView = { ...viewportRef.current };
     setCanvases(current => snapshotCanvases(current, previous, previousView));
@@ -19951,7 +19954,7 @@ function createDefaultNodeData(type, label, count) {
     return {
       title,
       stylePreset: "None",
-      gradePreset: "None",
+      gradePreset: "Custom",
       customPaletteRgbText: "",
       customPalettePicker: "#ddc631",
       customPaletteColors: [],

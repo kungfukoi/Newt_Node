@@ -3,6 +3,7 @@
 // playing, while a mouse button is held, and over the player's own control bar (so the normal seek bar still works).
 // Applies to players with controls inside a node card.
 
+import { canvasIsNavigating, canvasNavigationEvent } from "./canvasNavigation.js";
 import { canvasPreference } from "./canvasPreferences.js";
 export const controlsBarHeight = 44;
 
@@ -64,6 +65,7 @@ function domOverlay() {
 export function installVideoHoverScrub(target = document, { overlay = domOverlay() } = {}) {
   if (target.__newtHoverScrub) return target.__newtHoverScrub;
   let pending = null;
+  let activeVideo = null;
   const cancelPending = () => {
     if (!pending) return;
     pending.video.removeEventListener("seeked", pending.flush);
@@ -71,10 +73,11 @@ export function installVideoHoverScrub(target = document, { overlay = domOverlay
   };
   const hide = () => {
     cancelPending();
+    activeVideo = null;
     overlay.hide();
   };
   function onMove(event) {
-    if (canvasPreference("hoverScrub", "on") === "off") { hide(); return; }
+    if (event.buttons || canvasIsNavigating(event.target) || canvasPreference("hoverScrub", "on") === "off") { hide(); return; }
     if (event.pointerType && event.pointerType !== "mouse") { hide(); return; }
     const video = videoUnderPointer(event);
     if (!video || video.readyState < 1) { hide(); return; }
@@ -82,17 +85,23 @@ export function installVideoHoverScrub(target = document, { overlay = domOverlay
     const controlsHeight = controlsBarHeight * (video.offsetHeight ? rect.height / video.offsetHeight : 1);
     const time = scrubTime({ rect, x: event.clientX, y: event.clientY, duration: video.duration, paused: video.paused, buttons: event.buttons, controlsHeight });
     if (time === null) { hide(); return; }
+    activeVideo = video;
     overlay.show({ rect, x: event.clientX, time, duration: video.duration, controlsHeight });
     cancelPending();
     if (Math.abs(time - video.currentTime) < 0.02) return;
     if (video.seeking) {
       const flush = () => {
-        pending = null;
-        if (!video.seeking && video.paused && canvasPreference("hoverScrub", "on") !== "off") video.currentTime = time;
+        // A queued completion from an earlier seek can arrive during a newer one.
+        if (video.seeking) return;
+        cancelPending();
+        if (video.paused && !canvasIsNavigating(video) && canvasPreference("hoverScrub", "on") !== "off") video.currentTime = time;
       };
       pending = { video, flush };
-      video.addEventListener("seeked", flush, { once: true });
+      video.addEventListener("seeked", flush);
     } else video.currentTime = time;
+  }
+  function onNavigation(event) {
+    if (event.detail && activeVideo && event.target.contains(activeVideo)) hide();
   }
   // Capture phase: runs before any handler that might stop the event from reaching the document.
   target.addEventListener("pointermove", onMove, { capture: true, passive: true });
@@ -100,12 +109,14 @@ export function installVideoHoverScrub(target = document, { overlay = domOverlay
   target.addEventListener("pointerleave", hide);
   target.addEventListener("play", hide, true);
   target.addEventListener("scroll", hide, true);
+  target.addEventListener(canvasNavigationEvent, onNavigation, true);
   const stop = () => {
     target.removeEventListener("pointermove", onMove, { capture: true });
     target.removeEventListener("pointerdown", hide, { capture: true });
     target.removeEventListener("pointerleave", hide);
     target.removeEventListener("play", hide, true);
     target.removeEventListener("scroll", hide, true);
+    target.removeEventListener(canvasNavigationEvent, onNavigation, true);
     hide();
     overlay.destroy?.();
     delete target.__newtHoverScrub;

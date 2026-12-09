@@ -20,9 +20,13 @@ function fakeVideo(extra = {}) {
   const listeners = {};
   return Object.assign({ tagName: "VIDEO", controls: true, paused: true, seeking: false, readyState: 4, duration: 10, currentTime: 0,
     closest: selector => (selector === ".node-card" ? {} : null), getBoundingClientRect: () => rect,
-    addEventListener: (name, fn) => { listeners[name] = fn; },
-    removeEventListener: (name, fn) => { if (listeners[name] === fn) delete listeners[name]; },
-    fire: name => { const fn = listeners[name]; delete listeners[name]; fn?.(); } }, extra);
+    addEventListener: (name, fn, options) => { listeners[name] = { fn, once: options?.once }; },
+    removeEventListener: (name, fn) => { if (listeners[name]?.fn === fn) delete listeners[name]; },
+    fire: name => {
+      const listener = listeners[name];
+      if (listener?.once) delete listeners[name];
+      listener?.fn();
+    } }, extra);
 }
 function fakeDocument() {
   const handlers = {};
@@ -44,6 +48,8 @@ test("hover moves a paused clip, ignores a playing clip, and queues one seek whi
   doc.move({ target: video, clientX: 120, clientY: 100, buttons: 0 });
   doc.move({ target: video, clientX: 160, clientY: 100, buttons: 0 });
   assert.equal(video.currentTime, 5, "waits for the seek in flight");
+  video.fire("seeked");
+  assert.equal(video.currentTime, 5, "an earlier completion does not interrupt the seek in flight");
   video.seeking = false; video.fire("seeked");
   assert.equal(video.currentTime, 3, "newest position wins");
   const noControls = fakeVideo({ controls: false });

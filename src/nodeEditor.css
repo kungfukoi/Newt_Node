@@ -1282,6 +1282,11 @@
   pointer-events: none;
 }
 
+/* Keep video frames visible without repainting native control overlays during navigation. */
+.node-canvas.is-navigating .node-card video::-webkit-media-controls {
+  display: none !important;
+}
+
 .node-canvas.is-navigating .selection-action-bar {
   opacity: 0;
   pointer-events: none;
