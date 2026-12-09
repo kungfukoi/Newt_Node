@@ -1,5 +1,6 @@
 import { isFlux3Model, flux3ResolutionOptions } from "../../src/flux3.js";
 import { validateEditBoxes } from "../../src/imageEditBoxes.js";
+import { isNanoBanana3Model, nanoBanana3Providers, nanoBanana3EditorResolutions, nanoBanana3LayerOptions } from "../../src/nanoBanana3.js";
 import { isNanoBanana21Model, nanoBanana21ResolutionOptions } from "../../src/nanoBanana21.js";
 import { imageEditRequiresFal, imageEditUsesSelectionGuide, isSeedream55Edit } from "../../src/imageEdit.js";
 import { seedream55AspectRatios, seedream55Backgrounds, seedream55Formats, seedream55Sizes } from "../../src/seedream55Editor.js";
@@ -52,13 +53,17 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
         : req.body.model;
       if (!imageEditModelOptions.includes(model)) throw Object.assign(new Error("Choose a supported image editor model."), { status: 400 });
       if (imageEditRequiresFal(model) && req.body.provider !== "fal") throw Object.assign(new Error(`${model} edits require Fal. Enable a Fal key in Settings.`), { status: 400 });
+      const nanoBanana3 = isNanoBanana3Model(model);
       const seedream = isSeedream55Edit(model);
       const { sourceUrl, requestId, prompt = "", mode = "edit", quality = "high" } = req.body;
-      if (mode === "layers" && (!seedream || req.body.provider !== "atlas")) throw Object.assign(new Error("Seedream 5.5 layer separation requires Atlas Cloud."), { status: 400 });
-      if (mode !== "layers" && seedream !== (req.body.provider === "krea")) throw Object.assign(new Error("Seedream 5.5 edits require Krea."), { status: 400 });
+      if (mode === "layers" && !nanoBanana3 && (!seedream || req.body.provider !== "atlas")) throw Object.assign(new Error("Choose Nano Banana 3 or Seedream 5.5 to separate layers. Seedream 5.5 requires Atlas Cloud."), { status: 400 });
+      if (!nanoBanana3 && mode !== "layers" && seedream !== (req.body.provider === "krea")) throw Object.assign(new Error("Seedream 5.5 edits require Krea."), { status: 400 });
+      if (nanoBanana3 && !nanoBanana3Providers.includes(req.body.provider)) throw Object.assign(new Error("Choose Fal, Google, or Krea to edit with Nano Banana 3."), { status: 400 });
+      if (nanoBanana3 && mode !== "layers" && !nanoBanana3EditorResolutions.includes(req.body.resolution || "2K")) throw Object.assign(new Error("Choose 1K, 2K, or 4K for Nano Banana 3 in the Image Editor."), { status: 400 });
       const provider = getProvider?.(req, String(req.body.provider || "").trim().toLowerCase()) || "";
-      if (!["fal", "atlas", "krea"].includes(provider)) throw Object.assign(new Error("Enable an active key for the selected image editor provider."), { status: 400 });
-      const options = seedream ? seedreamOptions(req.body, mode) : undefined;
+      if (!(nanoBanana3 ? nanoBanana3Providers : ["fal", "atlas", "krea"]).includes(provider)) throw Object.assign(new Error("Enable an active key for the selected image editor provider."), { status: 400 });
+      const options = nanoBanana3 && mode === "layers" ? nanoBanana3LayerOptions(req.body)
+        : seedream ? seedreamOptions(req.body, mode) : undefined;
       if (!/^[a-z0-9-]{16,80}$/i.test(requestId || "")) throw Object.assign(new Error("An edit request ID is required."), { status: 400 });
       if (!(isIdeogram45Model(model) ? ideogram45QualityOptions : openAiImage2QualityOptions).includes(quality)) throw Object.assign(new Error("Choose a valid image quality."), { status: 400 });
       if (isFlux3Model(model) && !flux3ResolutionOptions.includes(req.body.resolution || "2K")) throw Object.assign(new Error("Choose 1K, 2K, or 4K for Flux 3."), { status: 400 });
@@ -81,32 +86,37 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
 
   async function run(req, { sourceUrl, prompt, mode, quality, provider, model, options }) {
     if (mode === "layers") {
+      const nanoBanana3 = isNanoBanana3Model(model);
       if (String(prompt).length > 16000) throw Object.assign(new Error("Keep the layer prompt under 16,000 characters."), { status: 400 });
       const source = await readSource(sourceUrl);
       let image = await sharp(source.buffer, { limitInputPixels: 24_000_000 }).rotate().png().toBuffer();
       const { width, height } = await sharp(image).metadata();
-      if (image.length > 30 * 1024 * 1024 || width / height < 1 / 16 || width / height > 16) {
-        throw Object.assign(new Error("Atlas layers require an image up to 30 MB with an aspect ratio from 1:16 to 16:1."), { status: 400 });
+      if (image.length > 30 * 1024 * 1024 || (!nanoBanana3 && (width / height < 1 / 16 || width / height > 16))) {
+        throw Object.assign(new Error(nanoBanana3 ? "Nano Banana 3 Layers requires an oriented PNG up to 30 MB."
+          : "Atlas layers require an image up to 30 MB with an aspect ratio from 1:16 to 16:1."), { status: 400 });
       }
       if (width * height < 512 * 512) {
         const scale = 512 / Math.sqrt(width * height);
         image = await sharp(image).resize(Math.ceil(width * scale), Math.ceil(height * scale), { fit: "fill" }).png().toBuffer();
       }
-      const generation = await decompose({ image, prompt, options, provider });
+      const generation = await decompose({ image, width, height, prompt, options, provider, model });
       const items = [];
       for (const asset of generation.assets) {
         try {
-          const image = sharp(await readGenerated(asset.url), { limitInputPixels: 24_000_000 }).rotate();
+          const layerImage = sharp(asset.buffer || await readGenerated(asset.url), { limitInputPixels: 24_000_000 }).rotate();
           const jpeg = asset.layer.index === 0 && options.output_format === "jpeg";
-          const { data, info } = await (jpeg ? image.jpeg() : image.png()).toBuffer({ resolveWithObject: true });
+          if (nanoBanana3 && asset.layer.index > 0 && !(await layerImage.metadata()).hasAlpha) throw new Error("Foreground layer has no alpha channel.");
+          const { data, info } = await (jpeg ? layerImage.jpeg() : layerImage.png()).toBuffer({ resolveWithObject: true });
+          if (nanoBanana3 && items.length && (items[0].width !== info.width || items[0].height !== info.height)) throw new Error("Layer canvas dimensions differ.");
           const output = await save(req, data, jpeg ? ".jpg" : ".png");
           items.push({ ...output, type: "image", mimeType: jpeg ? "image/jpeg" : "image/png", label: asset.label,
             provider: generation.provider, modelName: generation.modelName, sourceUrl, width: info.width, height: info.height, layer: asset.layer, cost: null });
         } catch { /* Keep the layers that were delivered successfully. */ }
       }
-      let warning = items.length < generation.assets.length ? `Saved ${items.length} of ${generation.assets.length} images. Check Atlas Cloud request ${generation.id} for the remaining layers.` : "";
+      let warning = items.length < generation.assets.length
+        ? `Saved ${items.length} of ${generation.assets.length} layers. Check ${generation.provider} request ${generation.id || "history"} for the remaining layers.` : "";
       try {
-        await recordHistory({ id: generation.id, createdAt: new Date().toISOString(), mediaType: "image", provider: generation.provider,
+        await recordHistory({ id: generation.id || randomUUID(), requestId: generation.id, createdAt: new Date().toISOString(), mediaType: "image", provider: generation.provider,
           modelName: generation.modelName, endpoint: generation.endpoint, mode: "Image Edit: Layer separation", prompt, keyIdentity: generation.keyIdentity,
           billing: { requestId: generation.id, outputCount: generation.assets.length, resolution: options.resolution },
           project: { id: req.body.projectId || "node-workspace", name: req.body.projectName || "Node workspace" },
@@ -114,7 +124,10 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
           settings: { ...options, outputImageCount: generation.assets.length, sourceUrl, layers: items.map(item => ({ label: item.label, ...item.layer })) },
           localImage: items[0]?.url, localImages: items.map(item => item.url), cost: generation.cost ?? null });
       } catch { warning += " The layer run could not be added to History."; }
-      if (!items.length) throw Object.assign(new Error(warning || "Seedream returned no editable layers. The stack was left as-is."), { status: 502 });
+      if (!items.length) {
+        const message = nanoBanana3 ? "Nano Banana 3 returned no editable layers." : "Seedream returned no editable layers. The stack was left as-is.";
+        throw Object.assign(new Error(warning || message), { status: 502 });
+      }
       return { items, warning };
     }
     let boxes;
@@ -143,16 +156,16 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
         prepared.images.push(await sharp(reference.buffer, { limitInputPixels: 24_000_000 }).rotate().png().toBuffer());
       }
     }
-    const variant = imageEditRequiresFal(model) || options ? undefined : openAiImage26Variant(model);
+    const variant = imageEditRequiresFal(model) || isNanoBanana3Model(model) || options ? undefined : openAiImage26Variant(model);
     const stitch = Boolean(prepared.selection || prepared.compositeSelection || prepared.annotationMask || prepared.boxes.length);
     if (options && stitch && options.aspect_ratio !== "auto") throw Object.assign(new Error("Use Auto aspect ratio when editing a selection, box, or drawing guide."), { status: 400 });
     let generation;
-    let generationProvider = provider === "krea" ? "Krea" : provider === "atlas" ? "Atlas Cloud" : "fal.ai";
+    let generationProvider = provider === "krea" ? "Krea" : provider === "atlas" ? "Atlas Cloud" : provider === "google" ? "Google" : "fal.ai";
     try {
       generation = await generate({ provider, model, variant, quality, resolution: req.body.resolution || "2K", size: `${prepared.size.width}x${prepared.size.height}`, prompt: prepared.submittedPrompt,
         images: prepared.images, mask: prepared.mask, options });
       generationProvider = generation.provider || generationProvider;
-      const generated = await readGenerated(generation.remoteImage.url);
+      const generated = generation.imageBuffer || await readGenerated(generation.remoteImage.url);
       let bytes = options && !stitch ? await sharp(generated, { limitInputPixels: 24_000_000 }).rotate().png().toBuffer() : await finishImageEdit(prepared, generated);
       const lockedAlpha = req.body.preserveAlpha === "true" && await lockEditedLayerAlpha(source.buffer, bytes);
       if (lockedAlpha) bytes = lockedAlpha;
@@ -168,7 +181,7 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
           endpoint: generation.endpoint, requestId: generation.requestId, keyIdentity: generation.keyIdentity, mode: `Image Edit: ${mode}`, prompt, submittedPrompt: prepared.submittedPrompt,
           project: { id: req.body.projectId || "node-workspace", name: req.body.projectName || "Node workspace" },
           node: { id: req.body.nodeId, title: req.body.nodeTitle || "Image Edit" },
-          settings: { quality: imageEditUsesSelectionGuide(model) ? undefined : quality, variant, ...(imageEditUsesSelectionGuide(model) ? { resolution: req.body.resolution || "2K", selectionGuide: Boolean(prepared.mask) } : {}), ...(isNanoBanana21Model(model) ? { thinkingLevel: "high", enableWebSearch: false } : {}), ...(isIdeogram45Model(model) ? { editPrecision: "high" } : {}), ...options, sourceUrl, boxes: prepared.boxes, boxStrategy: prepared.boxStrategy, maskedEdit: Boolean(prepared.mask), blank: req.body.blank === "true", imageSize: `${width}x${height}` },
+          settings: { quality: imageEditUsesSelectionGuide(model) ? undefined : quality, variant, ...(imageEditUsesSelectionGuide(model) ? { resolution: req.body.resolution || "2K", selectionGuide: Boolean(prepared.mask) } : {}), ...(isNanoBanana21Model(model) ? { thinkingLevel: "high", enableWebSearch: false } : {}), ...(isIdeogram45Model(model) ? { editPrecision: "high" } : {}), ...options, ...generation.settings, sourceUrl, boxes: prepared.boxes, boxStrategy: prepared.boxStrategy, maskedEdit: Boolean(prepared.mask), blank: req.body.blank === "true", imageSize: `${width}x${height}` },
           localImage: item.url, localThumbnail: item.thumbnailUrl, outputFileName: item.fileName, cost });
       } catch { warning = "Image saved, but this run could not be added to History."; }
       return { item, warning };
@@ -179,7 +192,7 @@ export function registerImageEditRoutes(app, { limiter, getProvider, readSource,
       const status = Number(error.status || error.statusCode || error.response?.status);
       if ([401, 403].includes(status)) {
         const detail = [error.body?.detail, error.body?.message, error.message].find(value => typeof value === "string" && value.trim());
-        const label = provider === "fal" ? "Fal" : provider === "krea" ? "Krea" : "Atlas Cloud";
+        const label = provider === "fal" ? "Fal" : provider === "krea" ? "Krea" : provider === "google" ? "Google" : "Atlas Cloud";
         throw Object.assign(new Error(`${label} rejected the ${model} edit (HTTP ${status}). ${detail || "Check the selected account's access and billing."}`), { status });
       }
       throw error;

@@ -653,7 +653,7 @@ export default function SettingsPage({ onUserPreferencesSaved } = {}) {
                 <label className="settings-preference-model">
                   <span>
                     <strong>Image Editor Model</strong>
-                    <small>Shared with the image editor; saves immediately. Ideogram 4.5, Flux 3, and Nano Banana 2.1 use Fal.</small>
+                    <small>Shared with the image editor; saves immediately. Ideogram 4.5, Flux 3, and Nano Banana 2.1 use Fal. Nano Banana 3 follows Image Model routing on Fal, Google, or Krea.</small>
                   </span>
                   <select aria-label="Image Editor Model" value={userPreferences.imageEditorModel}
                     disabled={actionsDisabled} onChange={(event) => changeImageEditorModel(event.target.value)}>

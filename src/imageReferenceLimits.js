@@ -1,3 +1,5 @@
+import { isNanoBanana3Model, nanoBanana3MaxReferences, nanoBanana3Providers } from "./nanoBanana3.js";
+
 const imageReferenceLimits = Object.freeze({
   fal: Object.freeze({
     "z-image": 1,
@@ -53,6 +55,7 @@ function imageReferenceModelKey(model = "") {
 export function imageModelReferenceLimit(model, provider = "fal") {
   const modelKey = imageReferenceModelKey(model);
   const normalizedProvider = String(provider || "fal").trim().toLowerCase();
+  if (isNanoBanana3Model(model) && nanoBanana3Providers.includes(normalizedProvider)) return nanoBanana3MaxReferences;
   return imageReferenceLimits[normalizedProvider]?.[modelKey] || null;
 }
 

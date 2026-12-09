@@ -33,7 +33,8 @@ test("character sheets add Seedream without removing local model choices", () =>
     imageModelNames.openAiImage26Sunburst,
     imageModelNames.ideogram45,
     imageModelNames.flux3,
-    imageModelNames.nanoBanana21
+    imageModelNames.nanoBanana21,
+    imageModelNames.nanoBanana3
   ]);
   assert.equal(characterSheetModelOptions.includes(imageModelNames.seedream5Pro), true);
   assert.deepEqual(characterSheetGenerationSettings(imageModelNames.seedream5Pro), {

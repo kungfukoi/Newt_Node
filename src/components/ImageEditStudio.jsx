@@ -1,4 +1,5 @@
 import { isFlux3Model, flux3ResolutionOptions } from "../flux3.js";
+import { isNanoBanana3Model, nanoBanana3EditorResolutions, nanoBanana3LayerCounts, nanoBanana3Providers } from "../nanoBanana3.js";
 import { nanoBanana21ResolutionOptions } from "../nanoBanana21.js";
 import { imageEditRequiresFal, imageEditUsesSelectionGuide, isSeedream55Edit } from "../imageEdit.js";
 import { prepareSeedreamLabelTranslator, seedream55AspectRatios, seedream55Backgrounds, seedream55Formats, seedream55Sizes, translateSeedreamLabels } from "../seedream55Editor.js";
@@ -31,8 +32,9 @@ function IconButton({ icon: Icon, label, active = false, ...props }) {
   return <button type="button" title={label} aria-label={label} aria-pressed={active} className={`ies-icon ${active ? "active" : ""}`} {...props}><Icon size={18} /></button>;
 }
 
-export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvailable, atlasAvailable, provider: defaultProvider = falAvailable ? "fal" : "", model: selectedModel, canApply, onAccept, onClose, showApiCosts = false }) {
+export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvailable, atlasAvailable, googleAvailable, nanoBanana3Provider, provider: defaultProvider = falAvailable ? "fal" : "", model: selectedModel, canApply, onAccept, onClose, showApiCosts = false }) {
   const model = normalizeImageEditModel(selectedModel);
+  const nanoBanana3 = isNanoBanana3Model(model);
   const seedream = isSeedream55Edit(model);
   const [base, setBase] = React.useState(item);
   const [size, setSize] = React.useState(null);
@@ -48,13 +50,18 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const [note, setNote] = React.useState("");
   const [prompt, setPrompt] = React.useState("");
   const [mode, setMode] = React.useState("edit");
-  const layerMode = seedream && mode === "layers";
-  const provider = layerMode ? (atlasAvailable ? "atlas" : "") : imageEditRequiresFal(model) ? (falAvailable ? "fal" : "") : seedream ? (kreaAvailable ? "krea" : "") : defaultProvider;
-  const resolutionOptions = seedream ? seedream55Sizes : isFlux3Model(model) ? flux3ResolutionOptions : nanoBanana21ResolutionOptions;
+  const supportsLayerSeparation = nanoBanana3 || seedream;
+  const layerMode = supportsLayerSeparation && mode === "layers";
+  const nanoKeyAvailable = { fal: falAvailable, google: googleAvailable, krea: kreaAvailable }[nanoBanana3Provider];
+  const layerProvider = nanoBanana3 ? (nanoKeyAvailable ? nanoBanana3Provider : "") : atlasAvailable ? "atlas" : "";
+  const provider = layerMode ? layerProvider : nanoBanana3 ? (nanoKeyAvailable ? nanoBanana3Provider : "")
+    : imageEditRequiresFal(model) ? (falAvailable ? "fal" : "") : seedream ? (kreaAvailable ? "krea" : "") : defaultProvider;
+  const resolutionOptions = nanoBanana3 ? nanoBanana3EditorResolutions : seedream ? seedream55Sizes : isFlux3Model(model) ? flux3ResolutionOptions : nanoBanana21ResolutionOptions;
   const [seedreamSettings, setSeedreamSettings] = React.useState({
     background: "auto", aspectRatio: "auto", outputFormat: "png", references: [],
     atlasMaxLayers: 9, atlasLayerResolution: "auto", atlasTextRecognition: false,
   });
+  const [nanoLayerSettings, setNanoLayerSettings] = React.useState({ count: 4, resolution: "2K" });
   const changeSeedream = patch => setSeedreamSettings(current => ({ ...current, ...patch }));
   const [blank, setBlank] = React.useState(false);
   const [resolution, setResolution] = React.useState("2K");
@@ -137,8 +144,8 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const selectionBox = tool === "boxes" ? boxes.find(box => box.id === selectedBoxId) : null;
   const layerDestinations = stackDraft?.layers.filter(entry => entry.url !== stackDraft.selected) || [];
   const destination = layerDestinations.find(entry => entry.url === selectionDestination) || layerDestinations[0];
-  const providerAvailable = ["fal", "atlas", "krea"].includes(provider);
-  const providerLabel = provider === "atlas" ? "Atlas Cloud" : provider === "fal" ? "Fal" : provider === "krea" ? "Krea" : "Unavailable";
+  const providerAvailable = ["fal", "atlas", "krea", "google"].includes(provider);
+  const providerLabel = provider === "atlas" ? "Atlas Cloud" : provider === "fal" ? "Fal" : provider === "krea" ? "Krea" : provider === "google" ? "Google" : "Unavailable";
   const resultProvider = result?.provider || result?.cost?.provider;
   const namingBoxes = useImageEditBoxNames({ boxes, base, enabled: !blank && !reviewing, workflowContext,
     nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit", onWarning: setWarning,
@@ -159,7 +166,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     try {
       if (showComposition) {
         const composition = await renderLayerStack(layerSession, stackDraft);
-        downloadImageEdit({ blob: await layerCompositeBlob(composition.canvas), fileName: "seedream-composition.png" });
+        downloadImageEdit({ blob: await layerCompositeBlob(composition.canvas), fileName: layerExportName(layerSession, "composition.png") });
       } else downloadImageEdit(await imageEditDownload({ base, result, size, marks: history.marks, prompt, blank, lockAlpha: layerTarget }));
     }
     catch (failure) { setError(failure.message || "Could not save the image to disk."); }
@@ -261,7 +268,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     const qualities = isIdeogram45Model(model) ? ideogram45QualityOptions : ["high", "xhigh", "max"];
     setQuality(current => qualities.includes(current) ? current : "high");
     setResolution(current => resolutionOptions.includes(current) ? current : "2K");
-    if (!seedream) setMode(current => current === "layers" ? "edit" : current);
+    if (!supportsLayerSeparation) setMode(current => current === "layers" ? "edit" : current);
   }, [model]);
   async function changeModel(value) {
     if (busyRef.current || saving || modelSavePending.current) return;
@@ -588,11 +595,14 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     return imageEditHasPixels(ctx, layerSize.width, layerSize.height) ? blobOf(canvas) : null;
   }
   async function generate(retryDraft) {
-    const edit = retryDraft || { base, size, marks: history.marks, prompt, mode, blank, quality, resolution, selectedBoxId, seedreamSettings };
+    const edit = retryDraft || { base, size, marks: history.marks, prompt, mode, blank, quality, resolution, selectedBoxId, seedreamSettings, nanoLayerSettings };
     const { base: editBase, size: editSize, marks: editMarks, prompt: editPrompt, mode: editMode, blank: editBlank } = edit;
     const splitLayers = editMode === "layers";
-    const requestModel = splitLayers ? "Seedream 5.5" : model;
-    const requestProvider = splitLayers ? (atlasAvailable ? "atlas" : "") : provider;
+    const splitWithNanoBanana = splitLayers && nanoBanana3;
+    const splitWithSeedream = splitLayers && !nanoBanana3;
+    const requestModel = splitWithSeedream ? "Seedream 5.5" : model;
+    const requestProvider = splitLayers ? layerProvider : provider;
+    const nanoLayers = edit.nanoLayerSettings || nanoLayerSettings;
     const editBoxesDraft = splitLayers ? [] : editMarks.filter(mark => mark.layer === "boxes");
     const output = edit.seedreamSettings || seedreamSettings;
     const qualities = isIdeogram45Model(requestModel) ? ideogram45QualityOptions : ["high", "xhigh", "max"];
@@ -602,11 +612,11 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     if (!editSize) { setError("Wait for the original image to load before generating."); return; }
     if (!requestProvider) { setError("Enable an image-edit provider in Settings before generating."); return; }
     const maxLayers = Number(output.atlasMaxLayers);
-    if (splitLayers && (!Number.isInteger(maxLayers) || maxLayers < 1 || maxLayers > 99)) {
+    if (splitWithSeedream && (!Number.isInteger(maxLayers) || maxLayers < 1 || maxLayers > 99)) {
       setError("Choose a maximum of 1 to 99 layers.");
       return;
     }
-    const translator = splitLayers ? prepareSeedreamLabelTranslator() : null;
+    const translator = splitWithSeedream ? prepareSeedreamLabelTranslator() : null;
     // Pointer capture can be lost when focus leaves the canvas. It must never
     // silently block an explicit Generate click using the committed boxes.
     boxGesture.current = false;
@@ -635,9 +645,10 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       form.append("boxes", JSON.stringify(editBoxes));
       const objects = Object.fromEntries(resolvedBoxes.filter(box => boxNeedsObject(box) && box.sourceMask).map(box => [box.id, box.sourceMask]));
       if (Object.keys(objects).length) form.append("boxObjects", new Blob([JSON.stringify(objects)], { type: "application/json" }), "box-objects.json");
-      for (const [key, value] of Object.entries({ sourceUrl: editBase.url, requestId: globalThis.crypto.randomUUID(), prompt: editPrompt, mode: editMode, quality: editQuality, resolution: splitLayers ? output.atlasLayerResolution : editResolution, model: requestModel, blank: String(editBlank), provider: requestProvider, nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit" })) form.append(key, value);
-      if (seedream || splitLayers) {
-        const fields = splitLayers ? { maxLayers: maxLayers + 1, textRecognition: output.atlasTextRecognition }
+      for (const [key, value] of Object.entries({ sourceUrl: editBase.url, requestId: globalThis.crypto.randomUUID(), prompt: editPrompt, mode: editMode, quality: editQuality, resolution: splitWithNanoBanana ? nanoLayers.resolution : splitWithSeedream ? output.atlasLayerResolution : editResolution, model: requestModel, blank: String(editBlank), provider: requestProvider, nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit" })) form.append(key, value);
+      if (splitWithNanoBanana) form.append("numLayers", String(nanoLayers.count));
+      if (seedream || splitWithSeedream) {
+        const fields = splitWithSeedream ? { maxLayers: maxLayers + 1, textRecognition: output.atlasTextRecognition }
           : {
             outputFormat: output.outputFormat,
             background: output.background,
@@ -651,9 +662,9 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       if (layerTarget && !splitLayers) form.append("preserveAlpha", "true");
       const data = await nodeApi.editImage(form);
       if (splitLayers && data.items?.length) {
-        const baseImage = data.items.find(layer => layer.layer.index === 0);
+        const baseImage = data.items.find(layer => layer.layer.index === 0) || data.items[0];
         const canvasSize = baseImage?.width && baseImage?.height ? { width: baseImage.width, height: baseImage.height } : editSize;
-        const layers = await translateSeedreamLabels(data.items, translator);
+        const layers = splitWithSeedream ? await translateSeedreamLabels(data.items, translator) : data.items;
         if (!mounted.current) return;
         const previous = versions.findLast(version => version.layerGroup);
         const existing = layerSession || (previous ? stackFor(previous) : null);
@@ -855,7 +866,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     const source = layerEditSource(layerSession, activeLayer);
     const sourceSize = source.width && source.height ? { width: source.width, height: source.height } : size;
     return generate({ base: source, size: sourceSize, mode: "layers", marks: [], blank: false,
-      prompt: layerMode ? prompt : "", quality, resolution, seedreamSettings });
+      prompt: layerMode ? prompt : "", quality, resolution, seedreamSettings, nanoLayerSettings });
   }
   function applyLayerResult(output) {
     const replacement = { url: output.url, width: output.width, height: output.height, mimeType: output.mimeType, fileName: output.fileName };
@@ -910,13 +921,17 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     const baseLayer = stack.items.find(entry => entry.layer.index === 0) || stack.items[0];
     enterLayerStack(stack, { ...initialDraft, selected: baseLayer.url });
   }, [size, restoringSelections]);
+  function layerExportName(stack, suffix) {
+    const modelName = stack?.items.some(entry => isNanoBanana3Model(entry.modelName)) ? "nano-banana-3" : "seedream";
+    return `${modelName}-${suffix}`;
+  }
   async function saveLayerStack(format) {
     if (busyRef.current || saving || !size) return;
     busyRef.current = true; setSaving(true); setError("");
     try {
       const stack = currentLayerStack();
       const composition = await renderLayerStack(stack, layerDrafts.current.get(stack.key), format === "psd");
-      if (format === "psd") await downloadLayerPsd(composition);
+      if (format === "psd") await downloadLayerPsd(composition, layerExportName(stack, "layers.psd"));
       else {
         const output = await uploadLayerComposite(await layerCompositeBlob(composition.canvas), composition, workflowContext);
         if (format === "edit") {
@@ -1046,7 +1061,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         <div className="ies-sidebar-scroll">
         {size && <LayerStackControls key={inspectorStack.key} stack={inspectorStack} draft={inspectorDraft} disabled={busy || saving}
           canUndo={Boolean(layerHistory?.past.length)} canRedo={Boolean(layerHistory?.future.length)}
-          canSeparate={Boolean(layerTarget && atlasAvailable && size && !busy && !saving && !modelSaving && !restoringSelections)} onSeparate={separateSelectedLayer}
+          canSeparate={Boolean(layerTarget && layerProvider && size && !busy && !saving && !modelSaving && !restoringSelections)} onSeparate={separateSelectedLayer}
           onRemove={layerTarget ? removeSelectedLayers : () => {}} onUndo={() => restoreLayerHistory(false)} onRedo={() => restoreLayerHistory(true)}
           selection={layerSelection} selectedUrls={inspectorSelection}
           onSelect={layerTarget ? selectStackLayer : url => enterLayerStack(inspectorStack, { ...inspectorDraft, selected: url })}
@@ -1064,9 +1079,9 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
           <details open className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Edit Mode</summary>
           <div className="ies-instructions-fields">
           <div className="ies-methods" role="group" aria-label="Edit method">
-            {[["edit", Brush, "Edit image"], ["sketch", Pencil, "Render sketch"], ["remove", Eraser, "Remove selected"], ...(seedream ? [["layers", Layers, "Separate layers"]] : [])].map(([value, Icon, label]) => <button
+            {[["edit", Brush, "Edit image"], ["sketch", Pencil, "Render sketch"], ["remove", Eraser, "Remove selected"], ...(supportsLayerSeparation ? [["layers", Layers, "Separate layers"]] : [])].map(([value, Icon, label]) => <button
               key={value} type="button" title={label} aria-pressed={mode === value} className={mode === value ? "active" : ""}
-              disabled={boxes.length > 0 && (!seedream || value === "sketch" || value === "remove")}
+              disabled={boxes.length > 0 && (!supportsLayerSeparation || value === "sketch" || value === "remove")}
               onClick={() => { setMode(value); if (value !== "sketch") setBlank(false); if (value === "remove") { setActiveLayer("selection"); setTool("pen"); } }}
             ><Icon size={18} aria-hidden="true" /><span>{label}</span></button>)}
           </div>
@@ -1096,7 +1111,18 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
           {tool === "text" && <label>Text note<textarea aria-label="Text note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
           </div></details>}
           <details open className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Output</summary><div className="ies-output-grid">
-          {!layerMode && (imageEditUsesSelectionGuide(model) ? <label>Resolution<select aria-label="Edit resolution" value={resolution} onChange={e => setResolution(e.target.value)}>{resolutionOptions.map(value => <option key={value}>{value}</option>)}</select></label> : <label>Quality<select aria-label="Edit quality" value={quality} onChange={(e) => setQuality(e.target.value)}>{(isIdeogram45Model(model) ? ideogram45QualityOptions : ["high", "xhigh", "max"]).map((value) => <option key={value} value={value}>{({ low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Maximum" })[value]}</option>)}</select></label>)}
+          {!layerMode && (imageEditUsesSelectionGuide(model) || nanoBanana3 ? <label>Resolution<select aria-label="Edit resolution" value={resolution} onChange={e => setResolution(e.target.value)}>{resolutionOptions.map(value => <option key={value}>{value}</option>)}</select></label> : <label>Quality<select aria-label="Edit quality" value={quality} onChange={(e) => setQuality(e.target.value)}>{(isIdeogram45Model(model) ? ideogram45QualityOptions : ["high", "xhigh", "max"]).map((value) => <option key={value} value={value}>{({ low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Maximum" })[value]}</option>)}</select></label>)}
+          {layerMode && nanoBanana3 && <>
+            <label>Requested layers<select aria-label="Requested layers" value={nanoLayerSettings.count}
+              onChange={event => setNanoLayerSettings(current => ({ ...current, count: Number(event.target.value) }))}>
+              {nanoBanana3LayerCounts.map(count => <option key={count}>{count}</option>)}
+            </select></label>
+            <label>Layer resolution<select aria-label="Layer resolution" value={nanoLayerSettings.resolution}
+              onChange={event => setNanoLayerSettings(current => ({ ...current, resolution: event.target.value }))}>
+              {nanoBanana3EditorResolutions.map(value => <option key={value}>{value}</option>)}
+            </select></label>
+            <small>Includes the background. The provider may return fewer layers.</small>
+          </>}
           {seedream && <>
             {layerMode ? <>
               <label className="ies-layer-count">Maximum layers<input aria-describedby="ies-layer-count-help" type="number" min="1" max="99" step="1" value={seedreamSettings.atlasMaxLayers} onChange={event => changeSeedream({ atlasMaxLayers: event.target.value })} /></label>
@@ -1151,7 +1177,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         </div>}
         </div>
         <div className="ies-run-section">
-          <small>{reviewing ? result.modelName || model : layerMode ? "Seedream 5.5 Layer Decomposition" : isIdeogram45Model(model) ? "Ideogram 4.5 Precise Edit" : model} <span>{resultProvider === "fal.ai" ? "Fal" : resultProvider || providerLabel}</span></small>
+          <small>{reviewing ? result.modelName || model : layerMode ? `${model} Layer Decomposition` : isIdeogram45Model(model) ? "Ideogram 4.5 Precise Edit" : model} <span>{resultProvider === "fal.ai" ? "Fal" : resultProvider || providerLabel}</span></small>
           {reviewing && <button className="ies-primary" type="button" disabled={busy || saving} onClick={() => accept(layerTarget ? "apply" : "copy")}>
             {layerTarget ? <><Check size={17} />Apply to Layer</> : <><Plus size={17} />Add Image to Canvas</>}
           </button>}
@@ -1159,7 +1185,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
           {layerTarget && !reviewing && !layerMode && hasDrawing && <button type="button" disabled={busy || saving || !size}
             onClick={applyLayerDrawing}><Check size={17} />Apply Drawing to Layer</button>}
           {!reviewing && showApiCosts && <small className="ies-cost">Variable API cost</small>}
-          {!reviewing && !providerAvailable && <p role="status" className="ies-warning">{layerMode ? "Enable an Atlas Cloud key in Settings to separate layers with Seedream 5.5." : seedream ? "Enable a Krea key in Settings to edit with Seedream 5.5." : imageEditRequiresFal(model) ? `Enable a Fal key in Settings to use ${model}.` : "Enable Fal or Atlas Cloud in Settings to edit images."}</p>}
+          {!reviewing && !providerAvailable && <p role="status" className="ies-warning">{layerMode && seedream ? "Enable an Atlas Cloud key in Settings to separate layers with Seedream 5.5." : seedream ? "Enable a Krea key in Settings to edit with Seedream 5.5." : imageEditRequiresFal(model) ? `Enable a Fal key in Settings to use ${model}.` : nanoBanana3 ? (nanoBanana3Providers.includes(nanoBanana3Provider) ? "Enable the selected Image Model provider’s key in Settings." : "Choose Fal, Google, or Krea in Settings > Model Providers > Image Model.") : "Enable Fal or Atlas Cloud in Settings to edit images."}</p>}
           {layerTarget && <div className="ies-stack-actions">
             <button type="button" disabled={busy || saving} onClick={() => saveLayerStack("png")}>Save composite as Image</button>
             {showComposition && <button type="button" disabled={busy || saving} onClick={() => saveLayerStack("edit")}>Edit Composite</button>}

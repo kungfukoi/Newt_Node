@@ -5,6 +5,7 @@ import { fluxBoxInstructions } from "../src/imageEditBoxModels.js";
 import { prepareMoveCutouts } from "./image-edit-move.js";
 import { validateEditBoxes } from "../src/imageEditBoxes.js";
 import { prepareEditBoxes } from "./image-edit-boxes.js";
+import { isNanoBanana3Model } from "../src/nanoBanana3.js";
 import { isIdeogram45Model } from "../src/ideogram45.js";
 import { buildImageEditPrompt, imageEditMaxPixels, imageEditSize } from "../src/imageEdit.js";
 
@@ -38,7 +39,7 @@ export async function prepareImageEdit({ source, drawing, selection, prompt, mod
   // mask otherwise clips those effects to the detection/context footprint.
   // With Keep boxes, preserve exactly those regions; otherwise use an unmasked edit.
   let sendSelection = boxes.length && isFlux3Model(model) ? null : selection;
-  if (boxes.length && isIdeogram45Model(model)) {
+  if (boxes.length && (isIdeogram45Model(model) || isNanoBanana3Model(model))) {
     const protectedRegions = boxes.some(box => box.mode === "keep");
     sendSelection = protectedRegions ? boxEdit.compositeSelection : null;
   }
@@ -71,15 +72,19 @@ export async function prepareImageEdit({ source, drawing, selection, prompt, mod
   }
   let mask = null;
   if (sendSelection) {
-    const alpha = await decode(selection).extractChannel(3).negate().toBuffer();
     if (imageEditUsesSelectionGuide(model)) {
       mask = await decode(selection).extractChannel(3).png().toBuffer();
+    } else if (isNanoBanana3Model(model)) {
+      mask = await decode(sendSelection).extractChannel(3).threshold(128).png().toBuffer();
     } else if (isIdeogram45Model(model)) {
       const pixels = await decode(sendSelection).extractChannel(3).raw().toBuffer();
       if (!pixels.some((value) => value < 128) || !pixels.some((value) => value >= 128))
         throw new Error("Ideogram requires both selected and unselected areas. Clear the selection to edit the entire image.");
       mask = await decode(sendSelection).extractChannel(3).threshold(128).negate().png().toBuffer();
-    } else mask = await sharp({ create: { width, height, channels: 3, background: "#ffffff" } }).joinChannel(alpha).png().toBuffer();
+    } else {
+      const alpha = await decode(selection).extractChannel(3).negate().toBuffer();
+      mask = await sharp({ create: { width, height, channels: 3, background: "#ffffff" } }).joinChannel(alpha).png().toBuffer();
+    }
   }
   return { original: staged.base, width, height, size, selection, compositeSelection: boxEdit.compositeSelection, mask, annotationMask, submittedPrompt, boxStrategy: staged.ids.length ? "cutout-cleanup" : boxes.length && isFlux3Model(model) ? "flux-structured" : Object.keys(boxObjects).length ? "object-guided" : "guide", boxes: boxEdit.boxes,
     images: blank ? [guide] : [staged.base, guide, boxEdit.guide, ...references.map(reference => reference.buffer)].filter(Boolean) };

@@ -38,6 +38,7 @@ export const imageModelNames = {
   legacyOpenAiImage2: "OpenAI Image 2",
   ideogram45: "Ideogram 4.5",
   flux3: "Flux 3",
+  nanoBanana3: "Nano Banana 3",
   nanoBanana21: "Nano Banana 2.1",
   reve21: "REVE 2.1",
   krea2Large: "Krea 2 Large"
@@ -65,12 +66,13 @@ export const imageModelOptions = [
   imageModelNames.legacyOpenAiImage2,
   imageModelNames.ideogram45,
   imageModelNames.flux3,
+  imageModelNames.nanoBanana3,
   imageModelNames.nanoBanana21,
   imageModelNames.reve21,
   imageModelNames.krea2Large
 ];
 export const storyboardImageDefaultModel = imageModelNames.openAiImage26Flare;
-export const storyboardImageModelOptions = [storyboardImageDefaultModel, imageModelNames.openAiImage26Sunburst, imageModelNames.legacyOpenAiImage2, imageModelNames.seedream5Pro, imageModelNames.flux3, imageModelNames.nanoBanana21];
+export const storyboardImageModelOptions = [storyboardImageDefaultModel, imageModelNames.openAiImage26Sunburst, imageModelNames.legacyOpenAiImage2, imageModelNames.seedream5Pro, imageModelNames.flux3, imageModelNames.nanoBanana21, imageModelNames.nanoBanana3];
 export const nanoImageAspectRatios = ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4"];
 export const openAiImageAspectRatios = nanoImageAspectRatios;
 export const krea2AspectRatios = ["16:9", "1:1", "4:3", "3:2", "2.35:1", "4:5", "2:3", "9:16"];

@@ -6,6 +6,7 @@ import { isFlux3MaxModel } from "../flux3Max.js";
 import { findLtxVfxModel, ltxVfxModels } from "../ltxVfx.js";
 import { assertOutpaintConsistencySupport } from "../outpaintReferences.js";
 import { normalizeVideoOutpaintSettings, seedanceOutpaintRequest } from "../videoOutpaint.js";
+import { isNanoBanana3Model } from "../nanoBanana3.js";
 import { isNanoBanana21Model } from "../nanoBanana21.js";
 import { apiErrorMessage } from "../apiErrors.js";
 import { supportsDurableVideo } from "../remoteVideoJobs.js";
@@ -186,6 +187,7 @@ export async function fetchJsonApi(path, options = {}, label = "Request", { retr
 
   if (path === "/api/node/generate-image") {
     const imageBody = JSON.parse(options.body || "{}");
+    if (isNanoBanana3Model(imageBody.model)) await requireNanoBanana3();
     if (isNanoBanana21Model(imageBody.model)) {
       const health = await getJson("/api/health", "Could not verify Nano Banana 2.1 support.");
       if (health.routes?.nanoBanana21 !== true) throw new Error("Restart the NewtNode backend to activate Nano Banana 2.1. No generation was submitted.");
@@ -338,6 +340,11 @@ async function requestData(path, options, fallbackMessage) {
 
 export async function getJson(path, fallbackMessage) {
   return requestData(path, { method: "GET" }, fallbackMessage);
+}
+
+async function requireNanoBanana3(layers = false) {
+  const health = await getJson("/api/health", "Could not verify Nano Banana 3 support.");
+  if (health.routes?.[layers ? "nanoBanana3Layers" : "nanoBanana3"] !== true) throw new Error("Restart the NewtNode backend to activate Nano Banana 3. No generation was submitted.");
 }
 
 export async function postJson(path, body, fallbackMessage) {
@@ -501,6 +508,7 @@ export const nodeApi = {
     return postJson("/api/node/explore-plan", body, "Explore planning");
   },
   async editImage(form) {
+    if (isNanoBanana3Model(form.get("model"))) await requireNanoBanana3(form.get("mode") === "layers");
     // A paid edit must never be replayed through the generic fallback transport.
     let response;
     try {

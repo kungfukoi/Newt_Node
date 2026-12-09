@@ -1,3 +1,4 @@
+import { isNanoBanana3Model, nanoBanana3KreaEndpoint, buildNanoBanana3UrlRequest } from "./nanoBanana3.js";
 import { isNanoBanana21Model, nanoBanana21KreaEndpoint, nanoBanana21KreaPrices, buildNanoBanana21KreaInput } from "./nanoBanana21.js";
 import { applyPricingQuote } from "./pricingCatalog.js";
 import { isOpenAiImage26Model, normalizeOpenAiImage26Model, openAiImage26Variant } from "./openAiImageModels.js";
@@ -11,6 +12,7 @@ export const kreaEndpoints = Object.freeze({
     "Seedream 5.0 Pro": "/generate/image/bytedance/seedream-5-pro",
     [imageModelNames.seedream55]: "/generate/image/bytedance/seedream-5-5",
     "Nano Banana 2": "/generate/image/google/nano-banana-2",
+    "Nano Banana 3": nanoBanana3KreaEndpoint,
     "Nano Banana 2.1": nanoBanana21KreaEndpoint,
     "Nano Banana Pro": "/generate/image/google/nano-banana-pro",
     "OpenAI Image 2.6 Flare": "/generate/image/openai/gpt-image-2.6-flare",
@@ -90,6 +92,7 @@ export function buildKreaImageInput({
   creativity = "raw",
   background = "auto"
 } = {}) {
+  if (isNanoBanana3Model(modelName)) return buildNanoBanana3UrlRequest({ provider: "krea", prompt, imageUrls: referenceUrls, aspectRatio, resolution, background }).input;
   if (isNanoBanana21Model(modelName)) return buildNanoBanana21KreaInput({ prompt, images: referenceUrls, aspectRatio, resolution, background });
   const normalizedResolution = normalizeKreaImageResolution(modelName, resolution);
   const normalizedAspectRatio = normalizeKreaImageAspectRatio(modelName, aspectRatio);

@@ -1,11 +1,12 @@
 import { isFlux3Model } from "./flux3.js";
 import { drawObjectMask } from "./objectSelection.js";
+import { isNanoBanana3Model } from "./nanoBanana3.js";
 import { isNanoBanana21Model } from "./nanoBanana21.js";
 import { openAiImage26Models, normalizeOpenAiImage26Model } from "./openAiImageModels.js";
 import { imageModelNames } from "./modelOptions.js";
 import { isIdeogram45Model } from "./ideogram45.js";
 
-export const imageEditModelOptions = [openAiImage26Models.sunburst, openAiImage26Models.flare, imageModelNames.ideogram45, imageModelNames.flux3, imageModelNames.nanoBanana21, imageModelNames.seedream55];
+export const imageEditModelOptions = [openAiImage26Models.sunburst, openAiImage26Models.flare, imageModelNames.ideogram45, imageModelNames.flux3, imageModelNames.nanoBanana21, imageModelNames.nanoBanana3, imageModelNames.seedream55];
 export const isSeedream55Edit = model => model === imageModelNames.seedream55;
 export const imageEditRequiresFal = model => isIdeogram45Model(model) || isFlux3Model(model) || isNanoBanana21Model(model);
 export const imageEditUsesSelectionGuide = model => isFlux3Model(model) || isNanoBanana21Model(model) || isSeedream55Edit(model);
@@ -33,7 +34,7 @@ export function imageEditPoint(clientX, clientY, rect) {
 export function imageEditSize(width, height, model) {
   if (![width, height].every((value) => Number.isInteger(value) && value > 0) || width * height > imageEditMaxPixels)
     throw new Error("This image is too large for the editor. Use an image up to 24 megapixels.");
-  if (imageEditRequiresFal(model) || isSeedream55Edit(model)) return { width, height };
+  if (imageEditRequiresFal(model) || isSeedream55Edit(model) || isNanoBanana3Model(model)) return { width, height };
   if (Math.max(width / height, height / width) > 3) throw new Error("Image 2.6 supports aspect ratios between 1:3 and 3:1. Crop this image before generating an edit.");
   let scale = Math.min(1, 3840 / Math.max(width, height), Math.sqrt(8294400 / (width * height)));
   scale = Math.max(scale, Math.sqrt(655360 / (width * height)));
@@ -60,7 +61,7 @@ export function buildImageEditPrompt({ prompt = "", mode = "edit", hasDrawing = 
       ? "The drawn marks are a composition sketch. Turn their shapes, placement and colors into finished visual content according to the brief. Preserve the sketch's intended arrangement, not its rough pen texture unless requested."
       : "Image 2 shows annotations over the same original. Circles, arrows, outlines, handwriting and colored strokes are editing instructions and location guides, not artwork to copy into the result. Interpret them together with the brief. Remove every guide mark from the final image; use the clean original to recover the underlying content. Only include literal text if the brief explicitly requests visible text."
       : "Use the written brief to direct the edit.",
-    hasSelection && contextualSelection && imageEditUsesSelectionGuide(model) ? "The last reference is a soft black-and-white guide: white identifies the main repair area. Follow the object contours and naturally integrate associated shadows, reflections and background; the guide is not a visible crop or frame. Preserve unrelated content and never reproduce the guide." : hasSelection && imageEditUsesSelectionGuide(model) ? "The last reference is a black-and-white selection guide aligned with image 1: white marks the area to change; black must remain unchanged. Use it only to locate the edit. Do not reproduce the guide." : hasSelection ? `The ${isIdeogram45Model(model) ? "black" : "transparent"} area of the provided edit mask is the selected region. Change only that region. Preserve everything else. Do not reproduce the selection overlay.` : "",
+    hasSelection && contextualSelection && imageEditUsesSelectionGuide(model) ? "The last reference is a soft black-and-white guide: white identifies the main repair area. Follow the object contours and naturally integrate associated shadows, reflections and background; the guide is not a visible crop or frame. Preserve unrelated content and never reproduce the guide." : hasSelection && imageEditUsesSelectionGuide(model) ? "The last reference is a black-and-white selection guide aligned with image 1: white marks the area to change; black must remain unchanged. Use it only to locate the edit. Do not reproduce the guide." : hasSelection ? `The ${isIdeogram45Model(model) ? "black" : isNanoBanana3Model(model) ? "white" : "transparent"} area of the provided edit mask is the selected region. Change only that region. Preserve everything else. Do not reproduce the selection overlay.` : "",
     mode === "remove" ? "Remove the selected content and reconstruct the exposed area naturally from its surroundings. Do not add replacement objects unless requested." : "",
     brief ? `USER EDIT BRIEF:\n${brief}` : mode === "sketch" ? "Render a polished finished version of the sketch." : "",
     "Return one image only. Do not add comparison panels, interface controls, borders, or annotation marks."

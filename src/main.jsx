@@ -5,6 +5,7 @@ import { startWindowLifecycle } from "./windowLifecycle.js";
 import { connectWindowSession } from "./api/newtApi.js";
 import { generationProviderForModel } from "./generationPricing.js";
 import { isFlux3Model, flux3AspectRatios, flux3ResolutionOptions } from "./flux3.js";
+import { isNanoBanana3Model, nanoBanana3Ratios, nanoBanana3Resolutions } from "./nanoBanana3.js";
 import { isNanoBanana21Model, nanoBanana21AspectRatios, nanoBanana21ResolutionOptions, nanoBanana21Ratios } from "./nanoBanana21.js";
 import { usePricingSync } from "./usePricing.js";
 import { isOpenAiImage26Model } from "./openAiImageModels.js";
@@ -272,7 +273,7 @@ function App() {
 
   const imageProvider = generationProviderForModel({ model: imageModel, mediaType: "image", providerPreferences: modelProviderPreferences, providerAvailability: modelProviderAvailability });
   const activeImageAspectRatios = React.useMemo(
-    () => isNanoBanana21Model(imageModel) ? nanoBanana21Ratios(imageProvider) : imageAspectRatiosForModel(imageModel),
+    () => isNanoBanana3Model(imageModel) ? nanoBanana3Ratios(imageProvider) : isNanoBanana21Model(imageModel) ? nanoBanana21Ratios(imageProvider) : imageAspectRatiosForModel(imageModel),
     [imageModel, imageProvider]
   );
   const activeVideoSettings = React.useMemo(
@@ -1150,6 +1151,7 @@ function isSeedream5ImageModel(model) {
 }
 
 function imageResolutionOptionsForModel(model) {
+  if (isNanoBanana3Model(model)) return nanoBanana3Resolutions;
   if (isNanoBanana21Model(model)) return nanoBanana21ResolutionOptions;
   if (isFlux3Model(model)) return flux3ResolutionOptions;
   if (isIdeogram45Model(model)) return ideogram45ResolutionOptions;

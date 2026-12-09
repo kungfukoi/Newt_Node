@@ -1,3 +1,4 @@
+import { isNanoBanana3Model, nanoBanana3ModelName, nanoBanana3Providers } from "./nanoBanana3.js";
 import { happyWanModelName, isHappyWanModel } from "./happyWan.js";
 import { magi2ModelName, isMagi2Model } from "./magi2.js";
 import { kreaEndpoints } from "./kreaApi.js";
@@ -38,7 +39,7 @@ const providerModelSupport = Object.freeze({
   }),
   imageGeneration: Object.freeze({
     krea: Object.freeze(Object.keys(kreaEndpoints.image)),
-    google: Object.freeze(["Nano Banana Pro"]),
+    google: Object.freeze(["Nano Banana Pro", nanoBanana3ModelName]),
     fal: Object.freeze([
       "Z-Image",
       "Seedream 5.0 Pro",
@@ -49,6 +50,7 @@ const providerModelSupport = Object.freeze({
       "OpenAI Image 2",
       "Ideogram 4.5",
       "Flux 3",
+      nanoBanana3ModelName,
       "Nano Banana 2.1",
       "REVE 2.1",
       "Krea 2 Large"
@@ -114,6 +116,10 @@ export function modelProviderOptionState(model, mediaType, preferences = {}, ava
     route = /^Seedance /.test(model) ? "seedance" : "veo";
   }
   let provider = normalized[route];
+  if (route === "imageGeneration" && isNanoBanana3Model(model)) {
+    const supported = nanoBanana3Providers.includes(provider);
+    return { disabled: !supported, reason: supported ? "" : "Choose Fal, Google, or Krea in Settings > Model Providers > Image Model." };
+  }
   if (route === "imageGeneration" && provider === "google" && model !== "Nano Banana Pro") provider = "fal";
   if (mediaType === "video" && isHappyWanModel(model)) {
     const supported = provider === "fal" || provider === "atlas";

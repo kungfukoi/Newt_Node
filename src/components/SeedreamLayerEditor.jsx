@@ -122,10 +122,10 @@ export async function renderLayerStack({ items, sourceSize, canvasSize }, draft,
   return composition;
 }
 
-export async function downloadLayerPsd(composition) {
+export async function downloadLayerPsd(composition, fileName) {
   const { writePsd } = await import("ag-psd");
   const bytes = writePsd(composition, { noBackground: true });
-  downloadImageEdit({ blob: new Blob([bytes], { type: "image/vnd.adobe.photoshop" }), fileName: "seedream-layers.psd" });
+  downloadImageEdit({ blob: new Blob([bytes], { type: "image/vnd.adobe.photoshop" }), fileName });
 }
 
 export async function layerCompositeBlob(canvas) {

@@ -316,3 +316,47 @@ test("Remove accepts an identified object and rejects malformed masks before gen
   assert.equal((await post({ boxes }, { boxObjects: Buffer.from(JSON.stringify({ cat: { width: 10, height: 10, runs: [0, 500] } })) })).status, 400);
   assert.equal(calls.length, 1);
 }));
+
+
+test("Nano Banana 3 layer separation saves aligned PNGs and keeps original layer indices on partial results", async () => {
+  const makePng = (width, height, channels, background) => sharp({ create: { width, height, channels, background } }).png().toBuffer();
+  const background = await makePng(64, 96, 3, "#567890");
+  const misaligned = await makePng(40, 90, 4, "#12345680");
+  const foreground = await makePng(64, 96, 4, "#12345680");
+  const providerCalls = [];
+  await withEditor(async ({ post, saves, histories }) => {
+    const request = { mode: "layers", model: "Nano Banana 3", provider: "google", resolution: "1K", numLayers: "4", requestId: randomUUID() };
+    assert.equal((await post({ ...request, provider: "atlas" })).status, 400);
+    assert.equal((await post({ ...request, numLayers: "9" })).status, 400);
+    const responses = await Promise.all([post(request), post(request)]);
+    for (const response of responses) {
+      assert.equal(response.status, 200);
+      const { items, warning } = await response.json();
+      assert.deepEqual(items.map(({ layer, width, height, mimeType }) => [layer.index, width, height, mimeType]), [
+        [0, 64, 96, "image/png"], [3, 64, 96, "image/png"]
+      ]);
+      assert.match(warning, /Saved 2 of 4 layers/);
+    }
+    assert.equal(providerCalls.length, 1);
+    assert.deepEqual(providerCalls[0].options, { resolution: "1K", num_layers: 4, thinking_level: "high", output_format: "png" });
+    assert.equal(saves.length, 2);
+    assert.equal((await sharp(saves[1].buffer).raw().toBuffer())[3], 128);
+    assert.equal(histories.length, 1);
+    assert.equal(histories[0].provider, "Google");
+    assert.equal(histories[0].modelName, "Nano Banana 3");
+    assert.equal(histories[0].billing.outputCount, 4);
+  }, {
+    getProvider: (_req, provider) => provider,
+    readGenerated: async url => { assert.equal(url, "foreground"); return foreground; },
+    decompose: async request => {
+      providerCalls.push(request);
+      return { id: "banana-layers", provider: "Google", endpoint: "gemini-nano-banana-3", modelName: "Nano Banana 3",
+        assets: [
+          { buffer: background, label: "Background", layer: { index: 0 } },
+          { buffer: background, label: "No alpha", layer: { index: 1 } },
+          { buffer: misaligned, label: "Misaligned", layer: { index: 2 } },
+          { url: "foreground", label: "Layer 3", layer: { index: 3 } },
+        ] };
+    },
+  });
+});

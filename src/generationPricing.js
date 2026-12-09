@@ -2,6 +2,7 @@ import { isHappyWanModel, estimateHappyWanCost } from "./happyWan.js";
 import { isMagi2Model, estimateMagi2Cost } from "./magi2.js";
 import { isKling4Model } from "./kling4.js";
 import { isFlux3Model, estimateFlux3Cost } from "./flux3.js";
+import { isNanoBanana3Model, nanoBanana3Providers, estimateNanoBanana3Cost } from "./nanoBanana3.js";
 import { isNanoBanana21Model, estimateNanoBanana21Cost } from "./nanoBanana21.js";
 import { getGenerationQuote, getPricingCatalog, pricingQuote } from "./pricingCatalog.js";
 import { generationQuoteSettings } from "./pricingTrust.js";
@@ -77,6 +78,7 @@ export function generationProviderForModel({
   }
 
   if (mediaType === "image") {
+    if (isNanoBanana3Model(model)) return nanoBanana3Providers.includes(preferences.imageGeneration) ? preferences.imageGeneration : null;
     if (isNanoBanana21Model(model)) return preferences.imageGeneration === "atlas" ? null : preferences.imageGeneration === "krea" ? "krea" : "fal";
     if (preferences.imageGeneration === "krea") return supportsKreaModel("image", model) ? "krea" : null;
     if (model === imageModelNames.seedream55) return null;
@@ -105,7 +107,9 @@ export function estimateImageRunCost({
   const references = Math.max(0, Number(referenceCount) || 0);
   let unitCost = null;
 
-  if (provider === "fal" && isNanoBanana21Model(model)) {
+  if (isNanoBanana3Model(model)) {
+    unitCost = estimateNanoBanana3Cost({ provider, resolution }).amountUsd;
+  } else if (provider === "fal" && isNanoBanana21Model(model)) {
     unitCost = estimateNanoBanana21Cost({ resolution }).amountUsd;
   } else if (provider === "krea" && isNanoBanana21Model(model)) {
     unitCost = estimateKreaImageCost({ modelName: model, resolution, referenceCount: references }).amountUsd;
@@ -281,6 +285,9 @@ export function generationEstimate(raw) {
   const cached = getGenerationQuote(options);
   if (cached) return cached;
   const amountUsd = options.kind === "video" ? estimateVideoRunCost(options) : estimateImageRunCost(options);
+  if (options.kind === "image" && isNanoBanana3Model(options.model)) {
+    return { ...estimateNanoBanana3Cost(options), amountUsd };
+  }
   if (options.kind === "video" && isHappyWanModel(options.model)) {
     const cost = estimateHappyWanCost({ provider: options.provider, resolution: options.resolution,
       outputSeconds: options.hasVideoReference ? null : durationSeconds(options.duration) });

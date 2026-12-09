@@ -255,6 +255,8 @@ try {
     await duplicateClosed;
   }
   assert.equal((await (await request("/api/health")).json()).routes.ideogram45, true);
+  assert.equal((await (await request("/api/health")).json()).routes.nanoBanana3Layers, true);
+  assert.equal((await (await request("/api/health")).json()).routes.nanoBanana3, true);
   assert.equal((await (await request("/api/health")).json()).routes.nanoBanana21, true);
   assert.equal((await (await request("/api/health")).json()).routes.explore, true);
   assert.equal((await (await request("/api/health")).json()).routes.spendAnalytics, true);
@@ -392,6 +394,7 @@ try {
     ["generate-image", "Ideogram 4.5", /Krea API key/],
     ["generate-image", "Flux 3", /not supported/],
     ["generate-image", "Nano Banana 2.1", /Krea API key/],
+    ["generate-image", "Nano Banana 3", /Krea API key/],
     ["generate-image", "Nano Banana 2", /Krea API key/],
     ["generate-video", "Wan 2.7 Reference-to-Video", /not supported/],
     ["generate-video", "Kling O3 Pro", /Krea API key/],

@@ -52,6 +52,8 @@ import { generateFlux3 } from "./flux3.js";
 import { isFlux3MaxModel, flux3MaxCost } from "../src/flux3Max.js";
 import { generateFlux3Max } from "./flux3Max.js";
 import { videoCropFilter, normalizeVideoCropSettings } from "../src/videoCrop.js";
+import { decomposeNanoBanana3, generateNanoBanana3 } from "./nano-banana-3.js";
+import { estimateNanoBanana3Cost, isNanoBanana3Model, nanoBanana3FalEndpoint, nanoBanana3ModelName, nanoBanana3Providers, nanoBanana3Resolutions, validateNanoBanana3 } from "../src/nanoBanana3.js";
 import { generateNanoBanana21 } from "./nano-banana-21.js";
 import { isNanoBanana21Model, nanoBanana21AspectRatios, nanoBanana21TextEndpoint, nanoBanana21Ratios, buildNanoBanana21KreaInput } from "../src/nanoBanana21.js";
 import { isFlux3Model, flux3AspectRatios, flux3TextEndpoint } from "../src/flux3.js";
@@ -588,6 +590,7 @@ const imageModelNames = {
   legacyOpenAiImage2: "OpenAI Image 2",
   ideogram45: "Ideogram 4.5",
   flux3: "Flux 3",
+  nanoBanana3: nanoBanana3ModelName,
   nanoBanana21: "Nano Banana 2.1",
   reve21: "REVE 2.1",
   krea2Large: "Krea 2 Large"
@@ -603,6 +606,7 @@ const imageModelOptions = [
   imageModelNames.legacyOpenAiImage2,
   imageModelNames.ideogram45,
   imageModelNames.flux3,
+  imageModelNames.nanoBanana3,
   imageModelNames.nanoBanana21,
   imageModelNames.reve21,
   imageModelNames.krea2Large
@@ -1210,6 +1214,7 @@ registerImageEditRoutes(app, {
   limiter: imageGenerationRequestLimiter,
   getProvider: (_req, requestedProvider) => {
     if (requestedProvider === "fal" && process.env.FAL_KEY) return "fal";
+    if (requestedProvider === "google" && process.env.GOOGLE_API_KEY) return "google";
     if (requestedProvider === "atlas" && process.env.ATLAS_API_KEY) return "atlas";
     if (requestedProvider === "krea" && process.env.KREA_API_KEY) return "krea";
     return "";
@@ -1221,8 +1226,11 @@ registerImageEditRoutes(app, {
     if (source.buffer.length > 32 * 1024 * 1024) throw httpError(413, "Image editing supports source files up to 32 MB.");
     return source;
   },
-  decompose: ({ image, prompt, options }) => atlasMedia.seedreamLayers({ image, prompt, options }, String(process.env.ATLAS_API_KEY || "").trim()),
+  decompose: ({ image, width, height, prompt, options, provider, model }) => isNanoBanana3Model(model)
+    ? runNanoBanana3Layers({ image, width, height, prompt, options, provider })
+    : atlasMedia.seedreamLayers({ image, prompt, options }, String(process.env.ATLAS_API_KEY || "").trim()),
   generate: async ({ provider, model, variant, prompt, quality, size, images, mask, resolution, options }) => {
+    if (isNanoBanana3Model(model)) return runNanoBanana3Provider({ provider, prompt, images, mask, resolution });
     if (provider === "krea") {
       const guides = [...images, ...(mask ? [mask] : [])];
       const apiKey = process.env.KREA_API_KEY;
@@ -1447,6 +1455,8 @@ function buildHealthPayload() {
       kreaModelProviders: true,
       timelineExtractFrame: true,
       flux3: true,
+      nanoBanana3Layers: true,
+      nanoBanana3: true,
       nanoBanana21: true,
       seedanceDrafts: true,
       seedanceMultiProviderDrafts: true,
@@ -3321,6 +3331,12 @@ app.get("/api/stats", async (_req, res) => {
         },
         currency: "USD"
       },
+      nanoBanana3: {
+        currency: "USD",
+        outputImageEstimates: Object.fromEntries(nanoBanana3Providers.map(provider => [
+          provider, Object.fromEntries(nanoBanana3Resolutions.map(resolution => [resolution, estimateNanoBanana3Cost({ provider, resolution }).amountUsd]))
+        ]))
+      },
       nanoBanana2: {
         cost0_5K: estimateNanoBanana2Cost("0.5K"),
         cost1K: estimateNanoBanana2Cost("1K"),
@@ -4343,7 +4359,7 @@ app.post("/api/node/generate-image", imageGenerationRequestLimiter, async (req, 
     }
 
     const selectedModel = resolveImageModel(normalizeOpenAiImage26Model(req.body.model, req.body.openAiImageVariant));
-    const requiresManagedReferences = isNanoBanana21Model(selectedModel.displayName) || selectedModel.displayName === imageModelNames.seedream55;
+    const requiresManagedReferences = isNanoBanana3Model(selectedModel.displayName) || isNanoBanana21Model(selectedModel.displayName) || selectedModel.displayName === imageModelNames.seedream55;
     if (requiresManagedReferences && req.body.imagePromptUrls !== undefined && (
       !Array.isArray(req.body.imagePromptUrls) || req.body.imagePromptUrls.some((url) => !isLocalAssetUrl(url))
     )) {
@@ -4369,6 +4385,9 @@ app.post("/api/node/generate-image", imageGenerationRequestLimiter, async (req, 
 
     const imageProviderPreference = req.body.directorStyleFrame === true && selectedModel.displayName === imageModelNames.seedream55
       ? "krea" : runtimeModelProviderPreferences.imageGeneration;
+    if (isNanoBanana3Model(selectedModel.displayName)) {
+      return await runNanoBanana3Image(req, res, { provider: imageProviderPreference, prompt, imagePromptUrls, imagePromptLabels });
+    }
     const explicitKreaImageProvider = imageProviderPreference === "krea";
     if (selectedModel.provider === "krea" && !explicitKreaImageProvider) {
       return res.status(400).json({ error: "Seedream 5.5 requires Krea. Select Krea in Settings > Model Providers > Image Model." });
@@ -19974,6 +19993,7 @@ function resolveImageModel(model) {
     };
   }
 
+  if (isNanoBanana3Model(model)) return { provider: "nano-banana-3", displayName: nanoBanana3ModelName, id: nanoBanana3FalEndpoint };
   if (isNanoBanana21Model(model)) return { provider: "fal-nano-banana-2-1", displayName: imageModelNames.nanoBanana21, id: nanoBanana21TextEndpoint };
   if (isNanoBanana2Model(model)) {
     return {
@@ -22277,6 +22297,84 @@ async function processTextWithAtlas({ mode = "process", messages = [], text, tex
     usage: result.usage || usages[0] || null,
     helperUsages: [...(videoContext.usages || []), ...usages.slice(1)]
   };
+}
+
+async function runNanoBanana3Layers({ provider, ...options }) {
+  const key = { fal: process.env.FAL_KEY, google: process.env.GOOGLE_API_KEY, krea: process.env.KREA_API_KEY }[provider];
+  const result = await decomposeNanoBanana3({ ...options, provider }, {
+    key,
+    upload: (asset, index) => provider === "fal" ? uploadImageInputToFal(asset, index) : uploadAssetBufferToKrea(asset, key),
+    submitLayers: async (endpoint, input) => {
+      if (provider === "fal") {
+        const run = await subscribeFal(endpoint, { input });
+        return { id: run.requestId, layers: run.data?.layers };
+      }
+      const run = await runKreaGeneration({ endpoint, input, label: "Nano Banana 3 Layers", apiKey: key });
+      const urls = run.job?.result?.urls;
+      return { id: run.requestId, layers: Array.isArray(urls) ? urls : urls && typeof urls === "object" ? Object.values(urls) : [] };
+    }
+  });
+  return { ...result, keyIdentity: { fingerprint: providerKeyFingerprint(key) } };
+}
+
+async function runNanoBanana3Provider({ provider, ...options }) {
+  const key = { fal: process.env.FAL_KEY, google: process.env.GOOGLE_API_KEY, krea: process.env.KREA_API_KEY }[provider];
+  if (!nanoBanana3Providers.includes(provider)) throw httpError(400, "Choose Fal, Google, or Krea for Nano Banana 3 in Settings > Model Providers > Image Model.");
+  if (!key) throw httpError(400, missingModelProviderApiKeyMessage(nanoBanana3ModelName, provider));
+  return generateNanoBanana3({ ...options, provider }, {
+    key,
+    upload: (asset, index) => provider === "fal" ? uploadImageInputToFal(asset, index) : uploadAssetBufferToKrea(asset, key),
+    submitFal: async (endpoint, input) => {
+      const run = await subscribeFal(endpoint, { input });
+      return { requestId: run.requestId, remoteImage: firstFalImageResult(run.data), resultText: run.data?.description || "" };
+    },
+    submitKrea: async (endpoint, input) => {
+      const run = await runKreaGeneration({ endpoint, input, label: nanoBanana3ModelName, apiKey: key });
+      return { requestId: run.requestId, remoteImage: { url: extractKreaJobResultUrl(run.job), content_type: "image/png" } };
+    }
+  });
+}
+
+async function runNanoBanana3Image(req, res, { provider, prompt, imagePromptUrls, imagePromptLabels }) {
+  const labels = imagePromptUrls.map((_, index) => cleanImagePromptLabel(imagePromptLabels[index]));
+  const submittedPrompt = promptWithReferenceLabels(prompt, labels.map(label => ({ label })));
+  const resolution = req.body.resolution || "2K";
+  const aspectRatio = String(req.body.aspectRatio || "auto").match(/\d+:\d+/)?.[0] || req.body.aspectRatio || "auto";
+  const background = req.body.imageBackground || "auto";
+  const mask = req.body.editMaskDataUrl ? imageDataUrlAsset(req.body.editMaskDataUrl, "nano-banana-3-mask.png").buffer : null;
+  validateNanoBanana3({ provider, prompt: submittedPrompt, resolution, aspectRatio, background, images: imagePromptUrls, mask });
+  const images = await Promise.all(imagePromptUrls.map(url => readLocalAsset(url)));
+  const result = await runNanoBanana3Provider({ provider, prompt: submittedPrompt, images, mask, resolution, aspectRatio, background });
+  const kind = "nano-banana-3";
+  const mimeType = result.remoteImage.content_type || "image/png";
+  const output = result.imageBuffer ? await queueMediaPersistence(async () => {
+    updateCurrentGenerationProgress({ status: "running", phase: "downloading", percent: 94, message: "Saving generated image" });
+    const target = await createManagedAssetTarget(req, kind, extensionForMime(mimeType), workflowPackageOutputDirName);
+    try {
+      await writeFileWithRetry(target.filePath, result.imageBuffer);
+    } catch (error) {
+      await rm(target.filePath, { force: true }).catch(() => {});
+      throw error;
+    }
+    const thumbnail = await createImagePreview(req, target, kind);
+    return { ...target, bytes: result.imageBuffer.length, mimeType, thumbnailPublicPath: thumbnail?.publicPath,
+      ...imageDimensionsFromBuffer(result.imageBuffer, mimeType) };
+  }) : await downloadImage(req, result.remoteImage.url, kind, mimeType);
+  const image = { ...result.remoteImage, localUrl: output.publicPath, thumbnailUrl: output.thumbnailPublicPath || "",
+    fileName: output.fileName, mimeType: output.mimeType, width: output.width, height: output.height };
+  const history = await appendHistory({
+    id: result.requestId || randomUUID(), requestId: result.requestId, createdAt: new Date().toISOString(),
+    generationRunId: req.body.generationRunId, mediaType: "image", provider: result.provider,
+    modelName: nanoBanana3ModelName, endpoint: result.endpoint,
+    mode: images.length ? "Image edit with references" : "Image generation", prompt, submittedPrompt,
+    project: projectFromBody(req.body), node: nodeFromBody(req.body),
+    settings: { ...result.settings, providerPreference: provider, imagePromptLabels: labels, outputFormat: "png" },
+    cost: result.cost, remoteImage: result.remoteImage, localImage: output.publicPath,
+    localThumbnail: output.thumbnailPublicPath, outputFileName: output.fileName, outputBytes: output.bytes,
+    text: result.resultText
+  });
+  return res.json({ image, text: result.resultText, provider: result.provider, endpoint: result.endpoint,
+    modelName: nanoBanana3ModelName, requestId: result.requestId, cost: history?.cost || result.cost });
 }
 
 async function runAtlasImageModel(req, res, {

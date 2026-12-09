@@ -10,7 +10,8 @@ export const characterSheetModelOptions = [
   imageModelNames.openAiImage26Sunburst,
   imageModelNames.ideogram45,
   imageModelNames.flux3,
-  imageModelNames.nanoBanana21
+  imageModelNames.nanoBanana21,
+  imageModelNames.nanoBanana3
 ];
 
 export function normalizeCharacterSheetModel(value) {

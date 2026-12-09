@@ -42,6 +42,7 @@ import { normalizeOutpaintPromptMode } from "./videoOutpaintPrompt.js";
 import { videoReferenceLabel } from "./videoReferenceLabels.js";
 import { isFlux3Model, flux3AspectRatios, flux3ResolutionOptions } from "./flux3.js";
 import ImageModelAdvancedOptions from "./components/ImageModelAdvancedOptions.jsx";
+import { isNanoBanana3Model, nanoBanana3Ratios, nanoBanana3Resolutions } from "./nanoBanana3.js";
 import { isNanoBanana21Model, nanoBanana21AspectRatios, nanoBanana21ResolutionOptions, nanoBanana21Ratios } from "./nanoBanana21.js";
 import { AudioModelNodeBody } from "./components/AudioModelNodeBody.jsx";
 import { isKeyerNode, keyerModelName, migrateKeyerNode, normalizeKeyerData, keyerResultForPort, remapUtilityKeyerEdges } from "./keyer.js";
@@ -897,7 +898,7 @@ const moodBoardOutputFileName = "MOOD_BOARD.png";
 const colorIdToMatteOriginalReferenceLabel = "Original RGB source image";
 const colorIdToMatteEditMaskReferenceLabel = "Color ID to Matte edit mask";
 const autoAspectDefaultRatios = [];
-const autoAspectModelOptions = [imageModelNames.openAiImage2, imageModelNames.openAiImage26Sunburst, imageModelNames.nanoBananaPro, imageModelNames.ideogram45, imageModelNames.flux3, imageModelNames.nanoBanana21];
+const autoAspectModelOptions = [imageModelNames.openAiImage2, imageModelNames.openAiImage26Sunburst, imageModelNames.nanoBananaPro, imageModelNames.ideogram45, imageModelNames.flux3, imageModelNames.nanoBanana21, imageModelNames.nanoBanana3];
 const editVideoOutputOptions = [
   ["mp4", "MP4"],
   ["webm", "WebM"],
@@ -927,6 +928,7 @@ const coverageModelOptions = [
   imageModelNames.nanoBananaPro,
   imageModelNames.ideogram45,
   imageModelNames.flux3,
+  imageModelNames.nanoBanana3,
   imageModelNames.nanoBanana21,
   imageModelNames.reve21,
   imageModelNames.seedream5Pro
@@ -8969,6 +8971,8 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           workflowContext={workflowRequestContext()}
           imageEditProvider={imageEditProvider}
           imageEditorModel={imageEditorModel}
+          nanoBanana3Provider={modelProviderPreferences.imageGeneration}
+          imageEditGoogleAvailable={Boolean(modelProviderAvailability.google)}
           imageEditFalAvailable={Boolean(modelProviderAvailability.fal)}
           imageEditKreaAvailable={Boolean(modelProviderAvailability.krea)}
           imageEditAtlasAvailable={Boolean(modelProviderAvailability.atlas)}
@@ -13655,7 +13659,7 @@ function NodeBody({
                 </NodeRow>
                 <NodeRow label="Aspect Ratio">
                   <select value={storyboardAspectRatioForNode(node)} disabled={storyboardLocked} onChange={(event) => onUpdate(node.id, { aspectRatio: event.target.value })}>
-                    {storyboardAspectRatioOptions.filter(ratio => !isNanoBanana21Model(node.data.model) || nanoBanana21Ratios(modelProviderPreferences.imageGeneration).includes(ratio)).map((ratio) => (
+                    {storyboardAspectRatioOptions.filter(ratio => nanoBananaSupportsImageRatio(node.data.model, modelProviderPreferences.imageGeneration, ratio)).map((ratio) => (
                       <option key={ratio}>{ratio}</option>
                     ))}
                   </select>
@@ -14745,7 +14749,7 @@ function NodeBody({
           <button type="button" className={sourceConnected ? "connected-field" : ""} title={sourceConnected ? sourceSummary : ""}>{sourceSummary}</button>
         </NodeRow>
         <div className="auto-aspect-list" aria-label="Auto Aspect outputs">
-          {openAiImageAspectRatios.filter(ratio => !isNanoBanana21Model(model) || nanoBanana21Ratios(modelProviderPreferences.imageGeneration).includes(ratio) || selectedAspectRatios.includes(ratio)).map((ratio) => {
+          {openAiImageAspectRatios.filter(ratio => nanoBananaSupportsImageRatio(model, modelProviderPreferences.imageGeneration, ratio) || selectedAspectRatios.includes(ratio)).map((ratio) => {
             const selected = selectedAspectRatios.includes(ratio);
             const targets = autoAspectTargetsForRatio(ratio);
             const targetResults = targets.map((target) => autoAspectResultForTarget(node, target)).filter(Boolean);
@@ -16499,7 +16503,7 @@ function NodeBody({
                   {isAutoAspect ? (
                     <>
                       <div className="auto-aspect-list" aria-label="Auto Aspect outputs">
-                        {openAiImageAspectRatios.filter(ratio => !isNanoBanana21Model(utilityGenerationModel) || nanoBanana21Ratios(modelProviderPreferences.imageGeneration).includes(ratio) || normalizedAutoAspectRatios(node.data).includes(ratio)).map((ratio) => {
+                        {openAiImageAspectRatios.filter(ratio => nanoBananaSupportsImageRatio(utilityGenerationModel, modelProviderPreferences.imageGeneration, ratio) || normalizedAutoAspectRatios(node.data).includes(ratio)).map((ratio) => {
                           const selectedAspectRatios = normalizedAutoAspectRatios(node.data);
                           const selected = selectedAspectRatios.includes(ratio);
                           const outputCount = autoAspectTargetsForRatio(ratio).length;
@@ -17110,7 +17114,7 @@ function NodeBody({
             </NodeRow>
           )}
           <ImageModelAdvancedOptions node={node} onUpdate={onUpdate} referenceCount={imageReferenceCount} Row={NodeRow} />
-          {(isGptImage26Model(node.data.model) || node.data.model === imageModelNames.seedream55) && (
+          {(isGptImage26Model(node.data.model) || isNanoBanana3Model(node.data.model) || node.data.model === imageModelNames.seedream55) && (
             <NodeRow label="Background">
               <select
                 value={normalizeOpenAiImage2Background(node.data.imageBackground)}
@@ -20012,11 +20016,17 @@ function isModel3DImageInputPort(portId) {
   return model3DInputPortIds().includes(portId) || portId === "imageIn";
 }
 
+function nanoBananaSupportsImageRatio(model, provider, ratio) {
+  if (isNanoBanana3Model(model)) return nanoBanana3Ratios(provider).includes(ratio);
+  return !isNanoBanana21Model(model) || nanoBanana21Ratios(provider).includes(ratio);
+}
+
 function imageModelAspectRatioOptions(model, provider) {
   return [imageModelAutoAspectRatio, ...imageModelSupportedAspectRatios(model, provider)];
 }
 
 function imageModelSupportedAspectRatios(model, provider = "fal") {
+  if (isNanoBanana3Model(model)) return nanoBanana3Ratios(provider);
   if (isNanoBanana21Model(model)) return nanoBanana21Ratios(provider);
   if (isFlux3Model(model)) return flux3AspectRatios;
   if (isIdeogram45Model(model)) return ideogram45AspectRatios;
@@ -20323,6 +20333,7 @@ function normalizeImageModelResolution(value) {
 }
 
 function imageModelResolutionOptions(model) {
+  if (isNanoBanana3Model(model)) return nanoBanana3Resolutions;
   if (isNanoBanana21Model(model)) return nanoBanana21ResolutionOptions;
   if (isFlux3Model(model)) return flux3ResolutionOptions;
   if (isIdeogram45Model(model)) return ideogram45ResolutionOptions;
