@@ -5,6 +5,10 @@ export function normalizedResultItems(resultItems, resultUrl, type) {
   return resultUrl ? [{ url: resultUrl, type, label: `${fallbackLabel} 1` }] : [];
 }
 
+export function resultPreviewIndex(items, selectedIndex) {
+  return Math.min(Math.max(Number(selectedIndex) || 0, 0), Math.max(items.length - 1, 0));
+}
+
 export function existingResultItemsForNode(node, type) {
   return normalizedResultItems(node?.data?.resultItems, node?.data?.resultUrl, type);
 }

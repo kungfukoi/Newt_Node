@@ -69,7 +69,7 @@ test("finishing selected saved drafts labels both versions and updates the conne
     nodes: [
       { id: "video", type: "videoModel", x: 0, y: 20, data: { title: "Video", model: "Seedance 2.5", resultItems: drafts, resultUrl: drafts[0].url } },
       { id: "preview", type: "preview", x: 430, y: 20, data: { title: "Preview" } },
-      { id: "delivery", type: "output", x: 850, y: 20, data: { title: "Delivery", outputPath: "deliveries" } },
+      { id: "delivery", type: "output", x: 850, y: 20, data: { title: "Delivery", outputPath: "deliveries", outputPathMode: "custom" } },
       { id: "reference", type: "video", x: 1250, y: 20, data: { title: "Reference", fileName: "camera-original.mov", resultUrl: "/outputs/e2e/camera-original.mov" } }
     ],
     edges: [
@@ -94,8 +94,36 @@ test("finishing selected saved drafts labels both versions and updates the conne
   });
 
   const video = card(page);
+  const preview = page.locator('[data-node-card-id="preview"]');
   await video.getByText("Finish multiple drafts (3 available)").click();
+  const draftList = video.locator(".seedance-draft-batch-list");
+  const shotOne = draftList.locator('label[title="shot-one"]');
+  const shotTwo = draftList.locator('label[title="shot-two"]');
+  const shotTwoName = shotTwo.getByText("shot-two", { exact: true });
+  const shotTwoStar = preview.getByRole("button", { name: /^Star preview \d+: shot-two \(Draft\)$/ });
+  await shotTwoStar.click();
+  await expect(shotTwoStar).toHaveAttribute("aria-pressed", "true");
+  await expect(shotTwoName).toHaveCSS("color", "rgb(255, 218, 101)");
+  await shotTwoStar.click();
+  await expect(shotTwoName).not.toHaveCSS("color", "rgb(255, 218, 101)");
+  await shotTwoStar.click();
+
+  await expect(shotOne).toHaveAttribute("aria-current", "true");
+  await preview.getByRole("button", { name: /^Select preview \d+: shot-two \(Draft\)$/ }).click();
+  await expect(shotTwo).toHaveAttribute("aria-current", "true");
+  await expect(shotOne).not.toHaveAttribute("aria-current", "true");
+  await expect(shotTwo.getByRole("checkbox")).not.toBeChecked();
+  await expect(shotTwo).toHaveCSS("background-color", "rgb(40, 55, 68)");
+
+  const bounds = await draftList.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height - 3);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height + 55, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await draftList.boundingBox()).height).toBeGreaterThan(bounds.height + 30);
+
   await video.getByRole("checkbox", { name: "shot-one" }).check();
+  await expect(shotOne).toHaveCSS("background-color", "rgb(55, 75, 97)");
   await video.getByRole("checkbox", { name: "shot-three" }).check();
   const finish4k = video.getByRole("button", { name: "Finish selected at 4K (2)" });
   await expect(finish4k).toBeVisible();
@@ -103,7 +131,6 @@ test("finishing selected saved drafts labels both versions and updates the conne
   await expect(video.getByRole("button", { name: /^Finish selected at 4K/ })).toHaveCount(0);
   await video.getByRole("checkbox", { name: "shot-two" }).uncheck();
   await finish4k.click();
-  const preview = page.locator('[data-node-card-id="preview"]');
   const hdThumb = preview.getByRole("button", { name: /^Select preview \d+: shot-one$/ });
   const draftThumb = preview.getByRole("button", { name: /^Select preview \d+: shot-one \(Draft\)$/ });
   await expect(hdThumb).toBeVisible();

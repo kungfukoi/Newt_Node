@@ -6,7 +6,7 @@ import { clampCropRect } from "../cropGeometry.js";
 import { applyCurveToImageData, applyImageAdjustmentsToCanvas, clampCurveNumber, curveLookup, defaultCurvePoints, defaultToneAdjustments, maxCurvePoints, normalizedToneAdjustments, sortedCurvePoints } from "../imageAdjustments.js";
 import { Box, ChartSpline, Check, ChevronLeft, ChevronRight, Crop, Download, FileAudio, FileImage, Film, FlipHorizontal, FlipVertical, FolderOpen, GripVertical, ImagePlus, Loader2, Paintbrush, PanelRightClose, Pencil, Plus, RefreshCw, RotateCw, Sun, Type, Video, X } from "lucide-react";
 import { capitalizeMediaType, displayMediaUrl, finishOutputItemDragData, fullResolutionFallbackAttemptAttribute, fullResolutionImageProps, nextFullResolutionImageFallback, outputDragMime as defaultOutputDragMime, previewImageUrl, setOutputItemDragData, videoPosterUrl } from "../mediaAssets.js";
-import { normalizedResultItems, resultDownloadFileName } from "../mediaResults.js";
+import { normalizedResultItems, resultDownloadFileName, resultPreviewIndex } from "../mediaResults.js";
 
 const LazyModel3DViewer = React.lazy(() => import("./Model3DViewer.jsx").then((module) => ({ default: module.Model3DViewer })));
 const LazyImageEditStudio = React.lazy(() => import("./ImageEditStudio.jsx").then((module) => ({ default: module.ImageEditStudio })));
@@ -1833,7 +1833,7 @@ export function OutputPreviewLightbox({ item, navigationKey = "", allowVideoNavi
 
 export function ResultPane({ label, resultUrl, resultItems = [], selectedIndex = 0, type, status, error, onSelectResult, onPreviewOpen, editContext, sourceNodeId = "", sourcePort = "", videoPreview }) {
   const items = normalizedResultItems(resultItems, resultUrl, type);
-  const activeIndex = Math.min(Math.max(Number(selectedIndex) || 0, 0), Math.max(items.length - 1, 0));
+  const activeIndex = resultPreviewIndex(items, selectedIndex);
   const activeItem = items[activeIndex];
   const canDragActiveItem = activeItem?.type === "image" || activeItem?.type === "video" || activeItem?.type === "audio";
   const activeDragTitle = activeItem?.type === "video"

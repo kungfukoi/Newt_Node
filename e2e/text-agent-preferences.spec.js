@@ -38,6 +38,58 @@ test("Text Agent revisions include the current prompt and latest downstream gene
   expect(errors).toEqual([]);
 });
 
+test("Text Agent sends the video currently selected in Preview and restores that selection after reload", async ({ page }) => {
+  const older = { url: "/outputs/e2e/older.mp4", type: "video", prompt: "An older take with a slow pan." };
+  const newer = { url: "/outputs/e2e/newer.mp4", type: "video", prompt: "A newer take with a dolly move." };
+  const { errors } = await openFixture(page, { fixture: {
+    nodes: [
+      { id: "agent", type: "textAgent", x: 20, y: 20, data: { title: "Text Agent", resultText: "A wide shot." } },
+      { id: "video", type: "videoModel", x: 460, y: 20, data: { title: "Video Model", resultItems: [older, newer],
+        selectedResultIndex: 1, resultUrl: newer.url, status: "complete" } },
+      { id: "preview", type: "preview", x: 900, y: 20, data: { title: "Preview" } }
+    ],
+    edges: [
+      { id: "prompt", from: { nodeId: "agent", port: "promptOut" }, to: { nodeId: "video", port: "promptIn" } },
+      { id: "take", from: { nodeId: "video", port: "videoOut" }, to: { nodeId: "preview", port: "sourceIn" } }
+    ],
+    groups: [], viewport: { x: 30, y: 90, scale: .75 }
+  } });
+  const submitted = [];
+  let generationCount = 0;
+  await page.route("**/api/node/generate-video", async route => { generationCount += 1; await route.fulfill({ json: {} }); });
+  await page.route("**/api/node/process-text", async route => {
+    submitted.push(route.request().postDataJSON());
+    await route.fulfill({ json: { text: "A wider shot with a gentle pan.", model: "fixture" } });
+  });
+
+  const preview = page.locator('[data-node-card-id="preview"]');
+  const video = page.locator('[data-node-card-id="video"]');
+  const agent = page.locator('[data-node-card-id="agent"]');
+  const send = async text => {
+    await agent.getByLabel("Message Text Agent", { exact: true }).fill(text);
+    await agent.getByRole("button", { name: "Send message", exact: true }).click();
+  };
+  await preview.getByRole("button", { name: /^Select preview 1(?:$|:)/ }).click();
+  await expect(video.locator(".result-item video")).toHaveAttribute("src", /\/outputs\/e2e\/older\.mp4$/);
+  await send("Use more of the older take's movement.");
+  await expect.poll(() => submitted.length).toBe(1);
+  expect(submitted[0].videoInputs.map(item => item.url)).toEqual([older.url]);
+  expect(submitted[0].textInputs[0].text).toContain(older.prompt);
+  expect(submitted[0].textInputs[0].text).not.toContain(newer.prompt);
+  await expect(agent.getByLabel("Text Agent response", { exact: true })).toHaveValue("A wider shot with a gentle pan.");
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1"))
+    .nodes.find(node => node.id === "video").data.selectedResultIndex)).toBe(0);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Nodes", exact: true }).click();
+  await expect(video.locator(".result-item video")).toHaveAttribute("src", /\/outputs\/e2e\/older\.mp4$/);
+  await send("Keep the pan and move closer.");
+  await expect.poll(() => submitted.length).toBe(2);
+  expect(submitted[1].videoInputs.map(item => item.url)).toEqual([older.url]);
+  expect(generationCount).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test("Enter formats the Text Agent user prompt and only Send submits it", async ({ page }) => {
   const node = { id: "agent", type: "textAgent", x: 20, y: 20, data: { title: "Text Agent", agentDraft: "" } };
   await page.addInitScript(node => sessionStorage.setItem("seedance-node-editor-draft-v1", JSON.stringify({ nodes: [node], edges: [], groups: [], viewport: { x: 20, y: 20, scale: .8 } })), node);

@@ -14,6 +14,27 @@ export function previewStarReferences(source) {
   });
 }
 
+const noConnectedPreviewStars = new Map();
+
+export function connectedPreviewStarKeysBySource(nodes, edges) {
+  const starredPreviews = new Map(nodes.filter(node => node.type === "preview" && node.data?.previewStarredItems?.length)
+    .map(node => [node.id, node.data.previewStarredItems]));
+  if (!starredPreviews.size) return noConnectedPreviewStars;
+
+  const keysBySource = new Map();
+  for (const { from, to } of edges) {
+    if (to.port !== "sourceIn") continue;
+    const stars = starredPreviews.get(to.nodeId);
+    if (!Array.isArray(stars)) continue;
+    for (const star of stars) {
+      if (star?.sourceNodeId !== from.nodeId || star.sourcePort !== from.port) continue;
+      if (!keysBySource.has(from.nodeId)) keysBySource.set(from.nodeId, new Set());
+      keysBySource.get(from.nodeId).add(previewStarKey(star));
+    }
+  }
+  return keysBySource.size ? keysBySource : noConnectedPreviewStars;
+}
+
 export function togglePreviewStarItems(stars, item) {
   const items = Array.isArray(stars) ? stars.filter(value => value && typeof value.url === "string") : [];
   const key = previewStarKey(item);

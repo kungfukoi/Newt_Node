@@ -163,6 +163,15 @@ Update the same change when it alters:
 - bundle/loading behavior: `performance.md`;
 - Comfy requirements: `comfyWan-requirements.yaml` and template manifests.
 
+### Model catalog checklist
+
+Complete these checks in the same change when adding, renaming, or retiring a model.
+
+1. Register the stable label in the owning catalog. Start with `src/modelOptions.js`, and update narrower lists such as `src/imageEdit.js` when the model supports that feature. Check every affected picker, including Settings and the relevant workspace or node controls. Preserve saved labels through normalization where needed.
+2. Update provider support and any published model lists or capability tables that cover the change. Check `src/modelProviderRouting.js`, `docs/features-and-workflows.md`, `docs/node-standards.md`, and the README where applicable. Only expose a model on surfaces that can run it.
+3. Search the browser and unit tests for the affected picker and its existing model labels. Update explicit option lists, expected order, and counts. Keep exact-list assertions independent of the production catalog so they still catch missing or extra options.
+4. Run the affected picker tests against a production build. For Image Editor model changes, include `npm run test:browser -- e2e/explore.spec.js`, which checks the Settings picker’s full model list. Also run the browser specs for the affected model and workflows, including selection after save and reload where covered.
+
 ## Validation Tiers
 
 ### Every Change

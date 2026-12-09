@@ -54,7 +54,7 @@ For image-editor work, always consider [Scumble](https://github.com/DenRakEiw/sc
 4. Add compatibility normalization before changing persisted fields, ports, types, labels, or URLs.
 5. Implement the smallest coherent change across frontend, backend, persistence, history, and tests.
 6. Run the validation tier required by `docs/development.md` and the standards verification checklist.
-7. Update standards, architecture, setup, model catalogs, or operational docs when their truth changed.
+7. Update standards, architecture, setup, model catalogs, or operational docs when their truth changed. For model additions, renames, and removals, complete the [model catalog checklist](docs/development.md#model-catalog-checklist) in the same change.
 8. Review `git diff --check`, `git diff`, and final status before reporting completion.
 
 Do not commit, merge, pull, push, switch branches, or discard local work unless the user asks. When those actions are requested, follow the repository's existing remote and branch configuration rather than guessing.

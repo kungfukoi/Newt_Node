@@ -69,6 +69,10 @@ Character voices or manual speaker rows → Audio Model (Dialogue and character 
 
 Seedance 2.5 Draft generates a 480p preview. Choose Finish at 1080p or 4K on Krea and Atlas Cloud, or Finish at 1080p on Fal, within seven days using the original provider key. With Draft off, Krea, Atlas Cloud and Fal support direct 4K generation. Seedance Edit Existing Video accepts one managed 4–30 second source on these providers. Durable tracking recovers accepted jobs after reload/restart; investigate uncertain acceptance rather than resubmitting. See [recovery](remote-video-recovery.md).
 
+In **Finish multiple drafts**, draft names turn yellow when starred in a connected Preview. The list highlights the current take and the drafts checked for finishing. Drag the lower-right handle to change the list height.
+
+When Text Agent supplies a Video Model's prompt, select a take in the Video Model or its connected Preview before sending feedback in the agent. The agent uses that selected take and its saved generation prompt when available.
+
 ### Arrange and edit results
 
 Preview Layout supports before/after tile insertion, full-resolution copies dragged to canvas, numbered image tiles, and a mixed image/video gallery opened by double-click. Left/Right follows current Layout order and wraps. Layout Export copies images and original video files in Layout order into a new folder under the chosen destination. Video-only Selects collections are supported; clips retain their format without rendering or transcoding.
@@ -91,17 +95,17 @@ The project output rail has a permanent project catalog independent of the bound
 
 ## Providers and models
 
-Image catalog: Z-Image, Seedream 5.0 Pro, Seedream 5.5, Nano Banana 2, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Ideogram 4.5, Flux 3, Nano Banana 2.1, REVE 2.1, Krea 2 Large.
+Image catalog: Z-Image, Seedream 5.0 Pro, Seedream 5.5, Nano Banana 2, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Ideogram 4.5, Flux 3, Nano Banana 3, Nano Banana 2.1, REVE 2.1, Krea 2 Large.
 
 Video catalog: Seedance 2.0, Seedance 2.5, MiniMax H3, Kling O3 Pro, Kling O3 4K, Gemini Omni Flash, Wan 2.7 Reference-to-Video, Creatify Aurora.
 
-Provider support below is the configured source contract from `src/modelProviderRouting.js`, not a live vendor promise. Tools may expose a narrower model subset; enabled preferences and credential validation apply. The Google image preference is a documented special case: Nano Banana Pro uses Google, while other supported image models use Fal. It does not authorize switching after a failed request. The separate image-editor model preference can have narrower routes than general image generation.
+Provider support below is the configured source contract from `src/modelProviderRouting.js`, not a live vendor promise. Tools may expose a narrower model subset; enabled preferences and credential validation apply. With the Google image preference, Nano Banana Pro and Nano Banana 3 use Google. Other supported image models route directly to Fal. A failed request stays on its original provider. The separate image-editor model preference can have narrower routes than general image generation.
 
 | Route | Provider | Configured model support |
 | --- | --- | --- |
-| Image Generation | fal | Z-Image, Seedream 5.0 Pro, Nano Banana 2, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Ideogram 4.5, Flux 3, Nano Banana 2.1, REVE 2.1, Krea 2 Large |
-| Image Generation | google | Nano Banana Pro |
-| Image Generation | krea | Z-Image, Seedream 5.0 Pro, Seedream 5.5, Nano Banana 2, Nano Banana 2.1, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Krea 2 Large |
+| Image Generation | fal | Z-Image, Seedream 5.0 Pro, Nano Banana 2, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Ideogram 4.5, Flux 3, Nano Banana 3, Nano Banana 2.1, REVE 2.1, Krea 2 Large |
+| Image Generation | google | Nano Banana Pro, Nano Banana 3 |
+| Image Generation | krea | Z-Image, Seedream 5.0 Pro, Seedream 5.5, Nano Banana 2, Nano Banana 2.1, Nano Banana 3, Nano Banana Pro, OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Krea 2 Large |
 | Image Generation | atlas | OpenAI Image 2.6 Flare, OpenAI Image 2.6 Sunburst, OpenAI Image 2, Nano Banana 2, Nano Banana Pro, REVE 2.1 |
 | Seedance | fal | Seedance 2.0, Seedance 2.5 |
 | Seedance | krea | Seedance 2.0, Seedance 2.5 |

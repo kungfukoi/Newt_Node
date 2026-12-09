@@ -10661,17 +10661,33 @@ video.newtnode-video-fallback {
 .seedance-draft-batch summary { cursor: pointer; }
 .seedance-draft-batch-list {
   display: grid;
+  align-content: start;
   gap: 3px;
-  max-height: 120px;
+  box-sizing: border-box;
+  height: calc(var(--visible-draft-rows) * 27px + 5px);
+  min-height: 36px;
+  max-height: 420px;
   overflow: auto;
+  resize: vertical;
   margin: 5px 0;
+  padding: 2px 10px 2px 2px;
 }
 .seedance-draft-batch-list label {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-height: 24px;
   min-width: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  cursor: pointer;
 }
+.seedance-draft-batch-list label[aria-current="true"] {
+  background: #283744;
+  box-shadow: inset 0 0 0 1px #597b9f;
+}
+.seedance-draft-batch-list label:has(input:checked) { background: #374b61; }
+.seedance-draft-batch-list .is-starred { color: #ffda65; }
 .seedance-draft-actions button {
   display: inline-flex;
   align-items: center;

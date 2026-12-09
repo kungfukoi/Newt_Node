@@ -282,7 +282,7 @@ import {
 } from "./mediaAssets.js";
 import { appendResultItems, existingResultItemsForNode, normalizedResultItems, replacementResultItems } from "./mediaResults.js";
 import { embeddedAudioOutputPortId, videoNodeOutputKind, videoNodeOutputLabel, videoNodeOutputPortDefinitions } from "./videoNodeOutputs.js";
-import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes, newestAddedPreviewIndex, modelGenerationResultPatch, previewStarKey, previewStarReferences, togglePreviewStarItems, remapPreviewSources } from "./previewSelection.js";
+import { previewSelectionForNode, groupPreviewConnections, newestPreviewItemIndexes, newestAddedPreviewIndex, modelGenerationResultPatch, previewStarKey, previewStarReferences, connectedPreviewStarKeysBySource, togglePreviewStarItems, remapPreviewSources } from "./previewSelection.js";
 import {
   adjacentPreviewLayoutItem,
   previewLayoutDropBeforeId,
@@ -470,7 +470,7 @@ import { defaultModelProviderPreferences, normalizeModelProviderPreferences } fr
 import { imageModelReferenceLimit, imageReferenceLimitError, imageReferenceProviderLabel } from "./imageReferenceLimits.js";
 import { selectedSeedanceDraft, supportsSeedanceDraft, seedanceDraftProviderName, seedanceDraftHint, seedanceDraftsToFinish, seedanceVersion, seedanceDraftDeliveryContext, seedanceDraftFinishResolutions, seedanceDraftFinishLabel } from "./seedanceDraft.js";
 import { finishSeedanceDraft } from "./nodeRunners/seedanceDraft.js";
-import { SeedanceDraftBatchPicker } from "./components/SeedanceDraftBatchPicker.jsx";
+import { DraftPreviewStarsContext, SeedanceDraftBatchPicker } from "./components/SeedanceDraftBatchPicker.jsx";
 import { recoveredVideoOutputPatch } from "./remoteVideoRecovery.js";
 import { isSeedance25Model } from "./seedance25.js";
 import { isNanoBanana2Model, nanoBanana2ResolutionOptions, normalizeNanoBanana2Resolution } from "./nanoBanana2.js";
@@ -1408,6 +1408,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     () => buildPromptResolvedIncomingByNode(nodes, incomingByNode, groups, edges, renderedNodes),
     [nodes, incomingByNode, groups, edges, renderedNodes]
   );
+  const previewStarKeys = React.useMemo(() => connectedPreviewStarKeysBySource(renderedNodes, visibleEdges), [renderedNodes, visibleEdges]);
   const connectedPortKeys = React.useMemo(() => buildConnectedPortKeys(visibleEdges), [visibleEdges]);
   const selectedNodeSet = React.useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
   const imageEditProvider = React.useMemo(
@@ -8935,6 +8936,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   );
 
   return (
+    <DraftPreviewStarsContext.Provider value={previewStarKeys}>
     <div className="multi-canvas-workspace">
     <section className={`node-workspace ${toolbarCollapsed ? "toolbar-collapsed" : ""} ${outputsCollapsed ? "outputs-collapsed" : "outputs-open"}`}>
       {composerEditorNode && (
@@ -9258,6 +9260,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         />
       )}
     </section></div>
+    </DraftPreviewStarsContext.Provider>
   );
 }
 
@@ -17396,7 +17399,7 @@ function NodeBody({
         {selectedDraftMetadata.provider === "krea" ? <small title="This saved preview has no finish receipt.">Krea draft / Preview only</small> : <small>Draft / Preview only</small>}
       </div>}
       {finishableDrafts.length > 0 && (finishableDrafts.length > 1 || !selectedDraft || completedDraft) && (
-        <SeedanceDraftBatchPicker key={node.id} drafts={finishableDrafts} running={running} onFinish={(finishDraftReceiptIds, finishDraftResolution) => onRun(node, { finishDraftReceiptIds, finishDraftResolution })} />
+        <SeedanceDraftBatchPicker key={node.id} node={node} sourcePort={outputPort.id} drafts={finishableDrafts} running={running} onFinish={(finishDraftReceiptIds, finishDraftResolution) => onRun(node, { finishDraftReceiptIds, finishDraftResolution })} />
       )}
       <button className="run-node-button" onClick={() => onRun(node)} disabled={running || node.data.characterVoiceBusy || !hasVideoPrompt || draftUnavailable || editingUnavailable || Boolean(happyWanError)}>
         {running
