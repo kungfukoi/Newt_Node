@@ -52,6 +52,34 @@ test("saved selections and boxes survive reopening and never submit inference", 
   }, { cache: createObjectSelectionCache(directory), available: () => false });
 });
 
+test("node-owned drafts stay separate from shared scans and legacy drafts", async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "newt-node-drafts-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sourceUrl = "/uploads/shared.png";
+  const original = JSON.stringify(["project", "nodeResult", "original", ""]);
+  const copy = JSON.stringify(["project", "nodeResult", "copy", ""]);
+  const draft = prompt => ({ marks: [], editorDraft: { prompt, mode: "edit", blank: false, drawingMarks: [] } });
+  await fixture(async ({ post, cachePost, calls }) => {
+    assert.equal((await post({ sourceUrl })).status, 200);
+    assert.equal((await cachePost({ sourceUrl, selectionState: draft("Legacy") })).status, 200);
+    assert.equal((await cachePost({ sourceUrl, draftScope: original, draftState: draft("Original") })).status, 200);
+    assert.equal((await cachePost({ sourceUrl, draftState: draft("Missing owner") })).status, 400);
+    assert.equal(calls.length, 1);
+  }, { cache: createObjectSelectionCache(directory) });
+  await fixture(async ({ cachePost, calls }) => {
+    const read = async draftScope => (await cachePost({ sourceUrl, draftScope })).json();
+    const openedCopy = await read(copy);
+    assert.equal(openedCopy.draftState, null);
+    assert.equal(openedCopy.selectionState, undefined);
+    assert.equal(openedCopy.entries.length, 1);
+    assert.equal((await cachePost({ sourceUrl, draftScope: copy, draftState: draft("Copy") })).status, 200);
+    assert.equal((await read(original)).draftState.editorDraft.prompt, "Original");
+    assert.equal((await read(copy)).draftState.editorDraft.prompt, "Copy");
+    assert.equal((await read()).selectionState.editorDraft.prompt, "Legacy");
+    assert.equal(calls.length, 0);
+  }, { cache: createObjectSelectionCache(directory), available: () => false });
+});
+
 test("object map and prompt/point selection use explicit Fal endpoints and record usage", () => fixture(async ({ post, calls, histories }) => {
   const result = await (await post({})).json();
   assert.equal(result.masks[0].area, 128);

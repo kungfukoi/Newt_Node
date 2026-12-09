@@ -110,8 +110,8 @@ test("saved selection and moved box restore after closing without rescanning", a
   let state = null, paid = 0;
   await page.route("**/api/node/image-object-cache", async route => {
     const body = route.request().postDataJSON();
-    if (body.selectionState) { state = body.selectionState; return route.fulfill({ json: { saved: true } }); }
-    return route.fulfill({ json: { entries: [], selectionState: state } });
+    if (body.draftState) { state = body.draftState; return route.fulfill({ json: { saved: true } }); }
+    return route.fulfill({ json: { entries: [], draftState: state } });
   });
   await page.route("**/api/node/image-objects", async route => { paid++; await route.fulfill({ json: { masks: [masks[0]] } }); });
   if (!await editor.getByLabel("Object selection prompt").isVisible()) await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
@@ -139,6 +139,79 @@ test("saved selection and moved box restore after closing without rescanning", a
   await editor.getByRole("button", { name: "Boxes", exact: true }).click();
   await expect(editor.getByLabel("Translate X (%)", { exact: true })).toHaveValue("65");
   expect(paid).toBe(1);
+});
+
+test("Image Editor drafts stay with the original node when it is copied", async ({ page }) => {
+  const url = "/outputs/e2e/landscape.png";
+  const { errors } = await openFixture(page, {
+    fixture: {
+      projectId: "draft-isolation",
+      nodes: [{ id: "original", type: "image", x: 20, y: 20, data: { title: "Original", resultUrl: url, status: "complete" } }],
+      edges: [], groups: [], viewport: { x: 20, y: 20, scale: .8 }
+    },
+    settings: { falKeyConfigured: true, userPreferences: { imageEditorModel: "Flux 3" } }
+  });
+  const drafts = new Map();
+  await page.route("**/api/node/image-object-cache", async route => {
+    const { draftScope, draftState, sourceUrl } = route.request().postDataJSON();
+    expect(sourceUrl).toBe(url);
+    if (draftState) {
+      expect(draftScope).toBeTruthy();
+      drafts.set(draftScope, draftState);
+      await route.fulfill({ json: { saved: true } });
+      return;
+    }
+    await route.fulfill({ json: { entries: [], draftState: drafts.get(draftScope) || null,
+      selectionState: { editorDraft: { prompt: "Legacy shared prompt" }, marks: [] } } });
+  });
+
+  const original = page.locator('[data-node-card-id="original"]');
+  const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
+  const prompt = editor.getByLabel("Edit prompt");
+  const folder = editor.locator(".ies-layer-folder");
+  const open = async node => {
+    await node.locator("img").first().dblclick();
+    await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+    await expect(editor.getByRole("button", { name: "Done", exact: true })).toBeEnabled();
+  };
+  const done = async () => {
+    await editor.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await page.getByRole("button", { name: "Close preview", exact: true }).click();
+  };
+
+  await open(original);
+  await expect(prompt).toHaveValue("");
+  await editor.getByRole("button", { name: "New layer folder", exact: true }).click();
+  await expect(folder).toHaveCount(1);
+  await prompt.fill("Original node prompt");
+  await done();
+
+  await original.locator(".node-title").click();
+  await page.mouse.move(950, 520);
+  await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    window.dispatchEvent(new ClipboardEvent("copy", { clipboardData, cancelable: true }));
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true }));
+  });
+  const copy = page.locator('.node-card.image:not([data-node-card-id="original"])');
+  await expect(copy).toHaveCount(1);
+  await expect(copy.locator("img").first()).toHaveAttribute("data-full-resolution-url", url);
+  await open(copy);
+  await expect(prompt).toHaveValue("");
+  await expect(folder).toHaveCount(0);
+  await prompt.fill("Copied node prompt");
+  await done();
+
+  await open(original);
+  await expect(prompt).toHaveValue("Original node prompt");
+  await expect(folder).toHaveCount(1);
+  await done();
+  await open(copy);
+  await expect(prompt).toHaveValue("Copied node prompt");
+  await expect(folder).toHaveCount(0);
+  expect(drafts.size).toBe(2);
+  expect(errors).toEqual([]);
 });
 
 test("Save selections and boxes exports selected objects as a tagged Image node", async ({ page }) => {

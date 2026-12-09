@@ -7,6 +7,7 @@ import { applyCurveToImageData, applyImageAdjustmentsToCanvas, clampCurveNumber,
 import { Box, ChartSpline, Check, ChevronLeft, ChevronRight, Crop, Download, FileAudio, FileImage, Film, FlipHorizontal, FlipVertical, FolderOpen, GripVertical, ImagePlus, Loader2, Paintbrush, PanelRightClose, Pencil, Plus, RefreshCw, RotateCw, Sun, Type, Video, X } from "lucide-react";
 import { capitalizeMediaType, displayMediaUrl, finishOutputItemDragData, fullResolutionFallbackAttemptAttribute, fullResolutionImageProps, nextFullResolutionImageFallback, outputDragMime as defaultOutputDragMime, previewImageUrl, setOutputItemDragData, videoPosterUrl } from "../mediaAssets.js";
 import { normalizedResultItems, resultDownloadFileName, resultPreviewIndex } from "../mediaResults.js";
+import { imageEditDraftScope, imageLayerDraftKey } from "../imageLayerDrafts.js";
 
 const LazyModel3DViewer = React.lazy(() => import("./Model3DViewer.jsx").then((module) => ({ default: module.Model3DViewer })));
 const LazyImageEditStudio = React.lazy(() => import("./ImageEditStudio.jsx").then((module) => ({ default: module.ImageEditStudio })));
@@ -1380,6 +1381,7 @@ export function OutputPreviewLightbox({ item, navigationKey = "", allowVideoNavi
       <div className="output-lightbox-backdrop ies-backdrop" role="presentation" onPointerDown={(event) => event.stopPropagation()}>
         <React.Suspense fallback={<div className="image-edit-loading" role="status">Loading image editor...</div>}>
           <LazyImageEditStudio
+            key={imageLayerDraftKey(imageEditDraftScope(workflowContext, displayItem.editContext), displayItem.url)}
             item={displayItem}
             workflowContext={workflowContext}
             provider={imageEditProvider}

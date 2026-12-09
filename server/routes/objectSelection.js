@@ -15,19 +15,23 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
   // This route only reads/copies local maps. It never submits provider work.
   app.post("/api/node/image-object-cache", limiter, async (req, res) => {
     try {
-      const { sourceUrl, targetUrl } = req.body;
+      const { sourceUrl, targetUrl, draftScope, draftState, selectionState } = req.body;
       if (typeof sourceUrl !== "string" || (targetUrl !== undefined && typeof targetUrl !== "string")) throw Object.assign(new Error("An image source is required."), { status: 400 });
+      if (draftScope !== undefined && (typeof draftScope !== "string" || !draftScope.trim() || draftScope.length > 2048 || selectionState !== undefined) ||
+          draftState !== undefined && draftScope === undefined) throw Object.assign(new Error("Invalid image editor draft scope."), { status: 400 });
       const source = await readSource(sourceUrl);
       const hash = objectSourceHash(source.buffer);
-      if (req.body.selectionState !== undefined) {
+      const draftHash = draftScope ? objectSourceHash(JSON.stringify([hash, draftScope])) : hash;
+      const stateToSave = draftScope ? draftState : selectionState;
+      if (stateToSave !== undefined) {
         if (targetUrl !== undefined || !cache?.saveSelection) throw Object.assign(new Error("Cannot save selections for this image."), { status: 400 });
         let state;
-        try { state = normalizeImageEditSelectionState(req.body.selectionState); }
+        try { state = normalizeImageEditSelectionState(stateToSave); }
         catch (error) { throw Object.assign(error, { status: 400 }); }
-        await cache.saveSelection(hash, state);
+        await cache.saveSelection(draftHash, state);
         return res.json({ saved: true });
       }
-      const entries = cache ? await cache.get(objectSourceHash(source.buffer)) : [];
+      const entries = cache ? await cache.get(hash) : [];
       if (targetUrl !== undefined) {
         const target = await readSource(targetUrl);
         const [before, after] = await Promise.all([prepareObjectSource(source.buffer), prepareObjectSource(target.buffer)]);
@@ -35,7 +39,8 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
         if (cache && entries.length) await cache.inherit(objectSourceHash(target.buffer), entries);
         return res.json({ inherited: Boolean(entries.length) });
       }
-      res.json({ entries, selectionState: await cache?.getSelection?.(hash) || null });
+      const restored = await cache?.getSelection?.(draftHash) || null;
+      res.json(draftScope ? { entries, draftState: restored } : { entries, selectionState: restored });
     } catch (error) { sendError(res, error, "Could not restore the object scan."); }
   });
   app.post("/api/node/image-objects", limiter, async (req, res) => {

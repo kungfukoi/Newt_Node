@@ -488,7 +488,9 @@ export const generationApi = {
 export const nodeApi = {
   async imageObjectCache(body) {
     const { response, data } = await fetchJsonApi("/api/node/image-object-cache", jsonBody(body), "Object scan", { timeoutMs: 15000, retryLocalApi: false });
-    return ensureOk(response, data, "Could not restore the object scan.");
+    ensureOk(response, data, "Could not restore the object scan.");
+    if (body.draftState !== undefined && data?.saved !== true) throw new Error("Restart the Newt Node backend to save this image editor draft.");
+    return data;
   },
   async imageObjects(body) {
     if (isNanoBanana3Model(body.scanModel)) {

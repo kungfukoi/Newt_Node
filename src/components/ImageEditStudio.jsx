@@ -12,7 +12,7 @@ import { imageEditDownload, downloadImageEdit } from "../imageEditSave.js";
 import { boxNeedsObject, boxNeedsIdentification, objectMaskForBox, boxFromSelectionPixels } from "../imageEditBoxModels.js";
 import { ImageEditBoxesOverlay, ImageEditBoxesPanel, ImageEditBoxPreview } from "./ImageEditBoxes.jsx";
 import { LayerStackControls, LayerStackPreview, compositionSize, consolidateLayerStacks, cropLayerSelection, downloadLayerPsd, extractLayerSelection, initializeLayerStack, isLayerVisible, layerCompositeBlob, layerEditSource, mergeLayerSeparation, pasteLayerSelection, renderLayerStack, uploadLayerComposite } from "./SeedreamLayerEditor.jsx";
-import { imageLayerDraftKey, readImageLayerDraft, saveImageLayerDraft, updateImageLayerDraft, writeImageLayerDraft } from "../imageLayerDrafts.js";
+import { imageEditDraftScope, imageLayerDraftKey, readImageLayerDraft, saveImageLayerDraft, updateImageLayerDraft, writeImageLayerDraft } from "../imageLayerDrafts.js";
 import { drawObjectMask, objectAtPoint, selectObjectMarks, sam2Defaults } from "../objectSelection.js";
 import { ArrowUpRight, Brush, Check, Circle, Download, Eraser, Hand, Layers, LoaderCircle, Maximize, Minus, Pencil, Plus, Redo2, RefreshCcw, Save, Scan, ScanSearch, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { drawImageEditMarks, imageEditColors, imageEditHasPixels, imageEditPoint, imageEditSize } from "../imageEdit.js";
@@ -111,7 +111,8 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const fitImage = () => setCanvasView({ zoom: 1, pan: { x: 0, y: 0 } });
   const adjustZoom = (step) => setCanvasView((view) => ({ ...view, zoom: Math.max(0.5, Math.min(5, view.zoom + step)) }));
   const [viewport, setViewport] = React.useState({ width: 700, height: 600 });
-  const layerStorageKey = imageLayerDraftKey(workflowContext, item.url);
+  const draftScope = imageEditDraftScope(workflowContext, item.editContext);
+  const layerStorageKey = imageLayerDraftKey(draftScope, item.url);
   const [savedLayerDraft] = React.useState(() => readImageLayerDraft(layerStorageKey));
   const [restoredLayers] = React.useState(() => consolidateLayerStacks(savedLayerDraft));
   const pendingLayerDraft = React.useRef(null);
@@ -228,16 +229,18 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     finally { busyRef.current = false; setSaving(false); }
   }
 
-  function selectionState() {
-    return { marks: history.marks.filter(mark => ["selection", "boxes"].includes(mark.layer)), sam2Settings, selectedBoxId, selectionName: selectionName.current,
-      editorDraft: { drawingMarks: history.marks.filter(mark => mark.layer === "drawing"), prompt, mode, blank } };
+  function saveEditorDraft() {
+    return nodeApi.imageObjectCache({ sourceUrl: base.url, draftScope, draftState: {
+      marks: history.marks.filter(mark => ["selection", "boxes"].includes(mark.layer)), sam2Settings, selectedBoxId, selectionName: selectionName.current,
+      editorDraft: { drawingMarks: history.marks.filter(mark => mark.layer === "drawing"), prompt, mode, blank }
+    } });
   }
 
   async function done() {
     if (busyRef.current || saving || restoringSelections || namingBoxes.length) return;
     busyRef.current = true; setSaving(true); setError("");
     try {
-      await nodeApi.imageObjectCache({ sourceUrl: base.url, selectionState: selectionState() });
+      await saveEditorDraft();
       let output;
       let appliedStack;
       if (layerSession) {
@@ -261,7 +264,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       if (appliedStack && output) {
         storeStackDraft({ ...appliedStack, appliedSignature: stackDraft.appliedSignature });
         try {
-          saveImageLayerDraft(imageLayerDraftKey(workflowContext, output.url), {
+          saveImageLayerDraft(imageLayerDraftKey(draftScope, output.url), {
             stackKey: layerSession.key, results: layerSession.items, draft: appliedStack,
           });
         } catch { /* The editable stack remains saved under the original source. */ }
@@ -326,11 +329,11 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     setRestoringSelections(true); setSelectionSaved("");
     objectCache.current.clear(); setObjectMasks([]); setHoverObject(null); setObjectStatus(""); setInheritedScan(false);
     let cancelled = false;
-    nodeApi.imageObjectCache({ sourceUrl: base.url }).then(data => {
+    nodeApi.imageObjectCache({ sourceUrl: base.url, draftScope }).then(data => {
       if (cancelled || !mounted.current || revision !== scanRevision.current) return;
       const entries = data.entries || [];
-      if (data.selectionState && restoreMarks) {
-        const saved = data.selectionState;
+      if (data.draftState && restoreMarks) {
+        const saved = data.draftState;
         setHistory(current => ({ past: [], marks: [...(saved.editorDraft?.drawingMarks || current.marks.filter(mark => mark.layer === "drawing")), ...saved.marks], future: [] }));
         if (saved.editorDraft) { setPrompt(saved.editorDraft.prompt); setMode(saved.editorDraft.mode); setBlank(saved.editorDraft.blank); }
         setSelectedBoxId(saved.selectedBoxId); selectionName.current = saved.selectionName;
@@ -339,13 +342,13 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       }
       for (const entry of entries) objectCache.current.set(entry.key, entry.data);
       const auto = entries.filter(entry => entry.options.sam2).at(-1);
-      if (auto && !data.selectionState && restoreMarks) setSam2Settings(auto.options.sam2);
+      if (auto && !data.draftState && restoreMarks) setSam2Settings(auto.options.sam2);
       restoreObjectMap(scopeRef.current);
     }).catch(() => {
       if (!cancelled && revision === scanRevision.current) setWarning("Could not restore the saved object scan. Object Selection can try again; no segmentation was submitted.");
     }).finally(() => { if (!cancelled && mounted.current) setRestoringSelections(false); });
     return () => { cancelled = true; };
-  }, [base.url]);
+  }, [base.url, draftScope]);
   React.useEffect(() => { restoreObjectMap({ segmentationScope, scanScope }); }, [segmentationScope, scanScope]);
 
   function restoreObjectMap(scopes) {
@@ -472,7 +475,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         } catch (failure) { if (failure.message !== "The selection is empty. Select an object before creating its box.") throw failure; }
       }
       if (!exportBoxes.length) throw new Error("Select an object or draw a box before saving an Image Selection node. Use Done to save the draft and close.");
-      await nodeApi.imageObjectCache({ sourceUrl: base.url, selectionState: selectionState() });
+      await saveEditorDraft();
       const png = await exportBoxSelections({ boxes: exportBoxes, size, base, prompt, drawingMarks: history.marks });
       const form = new FormData(); appendWorkflowContextFormFields(form, workflowContext);
       form.append("sourceUrl", base.url);

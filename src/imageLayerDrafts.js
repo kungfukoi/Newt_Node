@@ -1,6 +1,11 @@
-export function imageLayerDraftKey(workflow, sourceUrl) {
+export function imageEditDraftScope(workflow, editContext) {
   const project = workflow?.workflowPackageId || workflow?.projectId || workflow?.workflowFileName || "";
-  return "newtnode:image-layers:" + JSON.stringify([project, sourceUrl]);
+  const { type, nodeId, itemId } = editContext || {};
+  return JSON.stringify(nodeId ? [project, type, nodeId, itemId || ""] : [project, "asset"]);
+}
+
+export function imageLayerDraftKey(draftScope, sourceUrl) {
+  return "newtnode:image-layers:v2:" + JSON.stringify([draftScope, sourceUrl]);
 }
 
 export function readImageLayerDraft(key) {

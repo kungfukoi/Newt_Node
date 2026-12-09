@@ -44,6 +44,7 @@ export async function openFixture(page, options = {}) {
         return json({ ready: true, indexed: 0, total: 0, categories: [], styles: [] });
       }
       if (path === "/api/generation-progress") return json({ entries: options.progressEntries ? options.progressEntries(url.searchParams.get("scope")) : [] });
+      if (path === "/api/node/image-object-cache") return json(request.postDataJSON()?.draftState === undefined ? { entries: [] } : { saved: true });
       if (path === "/api/node/generate-image") return json({ images: [{ localUrl: "/outputs/e2e/generated.png", fileName: "generated.png", mimeType: "image/png" }] });
       if (path === "/api/remote-video-jobs") return json({ jobs: options.attention ? [{ runId: "uncertain-fixture", nodeId: "model", groupId: "group", batchIndex: 1, state: dismissed ? "dismissed" : "uncertain", provider: "fal", scope: JSON.stringify([fixtureProjectId, "", ""]), createdAt: "2026-09-04T00:00:00Z", message: "Needs attention: acceptance unknown" }] : [], cursor: "fixture:0", reset: true, pollAfterMs: 15000 });
       if (path === "/api/remote-video-jobs/uncertain-fixture/recover") { dismissed = true; return json({ job: { state: "dismissed" } }); }
