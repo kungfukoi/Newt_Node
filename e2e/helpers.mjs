@@ -21,8 +21,9 @@ export async function openFixture(page, options = {}) {
     const path = url.pathname;
     const json = (value) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(value) });
     if (path === "/uploads/fixture/speech.wav") return route.fulfill({ status: 200, contentType: "audio/wav", body: audio });
-    if (path.startsWith("/outputs/") || path === "/api/media-thumbnail" || path === "/api/video-poster") {
-      const isVideo = path.endsWith(".mp4");
+    const isTimelinePlaybackCopy = path === "/api/video-preview" && url.searchParams.get("profile") === "timeline";
+    if (path.startsWith("/outputs/") || path === "/api/media-thumbnail" || path === "/api/video-poster" || isTimelinePlaybackCopy) {
+      const isVideo = path.endsWith(".mp4") || isTimelinePlaybackCopy;
       const headers = { "Access-Control-Allow-Origin": "*", "Accept-Ranges": "bytes" };
       const range = isVideo && request.headers().range?.match(/^bytes=(\d+)-(\d*)$/);
       if (range) {

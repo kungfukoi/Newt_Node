@@ -20,6 +20,7 @@ export function estimatedNodeWidth(type) {
 }
 
 export function maximumResizableNodeWidth(type) {
+  if (type === "assembly") return Infinity;
   return type === "preview" ? 12000 : 2400;
 }
 

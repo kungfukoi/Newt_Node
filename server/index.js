@@ -958,7 +958,7 @@ app.get("/api/video-poster", runtimeThumbnailRequestLimiter, async (req, res) =>
 app.get("/api/video-preview", async (req, res) => {
   try {
     const sourceUrl = String(req.query.url || "").trim();
-    const previewUrl = await ensureRuntimeVideoPreview(sourceUrl);
+    const previewUrl = await ensureRuntimeVideoPreview(sourceUrl, { timeline: req.query.profile === "timeline" });
     res.setHeader("Cache-Control", "no-store");
     res.redirect(302, previewUrl);
   } catch (error) {
@@ -16199,7 +16199,7 @@ async function ensureRuntimeImageThumbnail(value, { video = false } = {}) {
   return thumbnailJob;
 }
 
-async function ensureRuntimeVideoPreview(value) {
+async function ensureRuntimeVideoPreview(value, { timeline = false } = {}) {
   const publicPath = localPublicPathFromUrl(value);
   const cleanPath = publicPath.split("?")[0].split("#")[0];
   if (/\/(?:thumbnails)\//i.test(cleanPath) || /-preview(?:-\d+)?\.mp4$/i.test(cleanPath)) {
@@ -16208,14 +16208,14 @@ async function ensureRuntimeVideoPreview(value) {
   if (!/\.(?:mp4|mov|qt|webm)$/i.test(cleanPath)) {
     throw httpError(400, "Only local video assets can be previewed.");
   }
-  if (!/\.(?:mov|qt)$/i.test(cleanPath)) {
+  if (!timeline && !/\.(?:mov|qt)$/i.test(cleanPath)) {
     return cleanPath;
   }
 
   const source = await resolveLocalAssetPath(cleanPath);
   const sourceStats = await stat(source.filePath);
   const cacheKey = createHash("sha256")
-    .update(`seekable-v2:${cleanPath}:${sourceStats.size}:${sourceStats.mtimeMs}`)
+    .update(`${timeline ? "timeline-v1" : "seekable-v2"}:${cleanPath}:${sourceStats.size}:${sourceStats.mtimeMs}`)
     .digest("hex")
     .slice(0, 24);
   const targetFileName = `${cacheKey}-preview.mp4`;
@@ -16233,7 +16233,8 @@ async function ensureRuntimeVideoPreview(value) {
         "-i", source.filePath,
         "-map", "0:v:0",
         "-map", "0:a?",
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-vf", timeline ? "scale='min(iw,1280)':'min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2" : "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        ...(timeline ? ["-fps_mode", "passthrough"] : []),
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "20",

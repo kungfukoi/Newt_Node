@@ -5,10 +5,11 @@ const demandListeners = new Map();
 export function publishAssemblyLiveFrame(frame = {}) {
   const nodeId = String(frame.nodeId || "");
   const url = String(frame.url || "");
-  if (!nodeId || !url) return null;
+  if (!nodeId || (!url && !frame.canvas)) return null;
   const nextFrame = {
     nodeId,
     url,
+    canvas: frame.canvas || null,
     decoded: frame.decoded === true,
     frameTime: Math.max(0, Number(frame.frameTime) || 0),
     targetFrameRate: Math.max(1, Number(frame.targetFrameRate) || 24),

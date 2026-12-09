@@ -80,6 +80,16 @@ try {
   }
   assert.ok(healthy, `Isolated API did not become ready: ${output}`);
   const health = await (await request("/api/health")).json();
+  const playbackRoute = api + "/api/video-preview?profile=timeline&url=%2Foutputs%2Fclip.mp4";
+  const playbackResponse = await fetch(playbackRoute, { redirect: "manual", signal: AbortSignal.timeout(30000) });
+  assert.equal(playbackResponse.status, 302);
+  const playbackPath = playbackResponse.headers.get("location");
+  assert.match(playbackPath, /^\/outputs\/thumbnails\/runtime\/[a-f0-9]{24}-preview\.mp4$/);
+  const range = await fetch(api + playbackPath, { headers: { Range: "bytes=0-31" }, signal: AbortSignal.timeout(15000) });
+  assert.equal(range.status, 206);
+  assert.equal((await range.arrayBuffer()).byteLength, 32);
+  const repeatedPreview = await fetch(playbackRoute, { redirect: "manual", signal: AbortSignal.timeout(15000) });
+  assert.equal(repeatedPreview.headers.get("location"), playbackPath);
   assert.equal(health.routes.windowLifecycle, true);
   assert.equal(health.routes.featureUsage, true);
   assert.equal(health.routes.ltxVfx, true);

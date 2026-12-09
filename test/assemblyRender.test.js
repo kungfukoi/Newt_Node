@@ -35,6 +35,34 @@ test("reordered video tracks survive serialization and change the export and ext
   assert.deepEqual(createAssemblyFramePlan(reordered, resolved, 0).visualClips.map(layer => layer.media.id), ["top", "bottom"]);
 });
 
+test("Timeline Solo is saved for preview and frame capture while video render uses the stored mix", () => {
+  const media = [
+    { id: "top", type: "image", url: "/top.png", duration: 4 },
+    { id: "bottom", type: "image", url: "/bottom.png", duration: 4 },
+    { id: "audio", type: "audio", url: "/audio.wav", duration: 4 }
+  ];
+  const clip = id => [{ id: id + "-clip", mediaId: id, start: 0, duration: 4 }];
+  const regular = createAssemblyState({ media, tracks: [
+    { id: "v1", type: "video", clips: clip("top") },
+    { id: "v2", type: "video", hidden: true, clips: clip("bottom") },
+    { id: "a1", type: "audio", muted: true, clips: clip("audio") }
+  ] });
+  const resolved = media.map(item => ({ id: item.id, filePath: item.url }));
+  const solo = normalizeAssemblyState(JSON.parse(JSON.stringify(setAssemblyView(regular, { soloTrackId: "v2" }))));
+  assert.deepEqual(assemblyActiveClips(solo, 1).map(item => item.mediaId), ["bottom"]);
+  const frame = createAssemblyFramePlan(assemblyRenderPayload(solo, { capturePreview: true }), resolved, 1);
+  assert.deepEqual(frame.visualClips.map(item => item.media.id), ["bottom"]);
+  const rendered = createAssemblyRenderPlan(assemblyRenderPayload(solo), resolved);
+  assert.deepEqual(rendered.visualClips.map(item => item.media.id), ["top"]);
+  assert.deepEqual(rendered.audioClips, []);
+  assert.equal(solo.tracks[1].hidden, true);
+
+  const audioSolo = setAssemblyView(solo, { soloTrackId: "a1" });
+  assert.deepEqual(assemblyActiveClips(audioSolo, 1, "audio").map(item => item.mediaId), ["audio"]);
+  assert.deepEqual(createAssemblyFramePlan(assemblyRenderPayload(audioSolo, { capturePreview: true }), resolved, 1).visualClips, []);
+  assert.deepEqual(assemblyActiveClips(setAssemblyView(audioSolo, { soloTrackId: "missing" }), 1).map(item => item.mediaId), ["top"]);
+});
+
 test("real timeline render mixes different audio sample rates with valid timestamps and audible samples", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "newt-timeline-audio-"));
   try {

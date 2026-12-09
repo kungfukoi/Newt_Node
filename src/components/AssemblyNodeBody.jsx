@@ -69,7 +69,7 @@ import {
 } from "../assembly/assemblyState.js";
 import { AssemblyPlaybackClock } from "../assembly/assemblyPlayback.js";
 import { clearAssemblyLiveFrame, observeAssemblyLiveFrameDemand, publishAssemblyLiveFrame } from "../assembly/assemblyLiveFrameBus.js";
-import { assemblyMediaTechnicalReadout, assemblyPlaybackPreviewLayers, assemblyPreviewElementState, assemblyPreviewMediaInstances, assemblyPreviewSeekTarget, nextAssemblyPreviewEmission, requestAssemblyVideoFrame } from "../assembly/assemblyLivePreview.js";
+import { assemblyMediaTechnicalReadout, assemblyPlaybackPreviewLayers, assemblyPreviewElementState, assemblyPreviewMediaInstances, assemblyPreviewMediaUrl, assemblyPreviewSeekTarget, nextAssemblyPreviewEmission, requestAssemblyVideoFrame } from "../assembly/assemblyLivePreview.js";
 import { createAssemblyPreviewCache, drawAssemblyLayer } from "../assembly/assemblyPreviewCache.js";
 import { startAssemblyClipDrag } from "../assembly/assemblyClipDrag.js";
 import { assemblyLocalX, assemblySplitGuide, assemblyTimeAtClientX } from "../assembly/assemblyPointer.js";
@@ -128,6 +128,7 @@ export function AssemblyNodeBody({
   const canvasRef = React.useRef(null);
   const previewCacheRef = React.useRef(null);
   const mediaElementsRef = React.useRef(new Map());
+  const mediaInstanceKeysRef = React.useRef(new Map());
   const mediaElementCallbacksRef = React.useRef(new Map());
   const onProbeMediaRef = React.useRef(onProbeMedia);
   const playingRef = React.useRef(false);
@@ -152,7 +153,10 @@ export function AssemblyNodeBody({
   const selectedLinkGroupId = selected?.clip.linkGroupId || "";
   const binMedia = timeline.media.filter((media) => !media.derivedFromMediaId);
   const mediaProbeKey = timeline.media.map((media) => `${media.id}:${media.url}`).join("|");
-  const previewMediaInstances = assemblyPreviewMediaInstances(timeline);
+  const previewMediaInstances = React.useMemo(() => assemblyPreviewMediaInstances(timeline), [timeline.media, timeline.tracks]);
+  React.useLayoutEffect(() => {
+    mediaInstanceKeysRef.current = new Map(previewMediaInstances.flatMap(({ key, clipIds }) => clipIds.map(id => [id, key])));
+  }, [previewMediaInstances]);
 
   React.useEffect(() => {
     timelineRef.current = timeline;
@@ -406,10 +410,11 @@ export function AssemblyNodeBody({
     const scrubbing = timelineScrubbingRef.current;
     const visualItems = assemblyActiveClips(state, time, "visual");
     const audioItems = scrubbing ? [] : assemblyActiveClips(state, time, "audio");
-    const activeByClip = new Map(visualItems.map((item) => [item.id, { item, audible: false }]));
-    audioItems.forEach((item) => activeByClip.set(item.id, { item, audible: true }));
-    mediaElementsRef.current.forEach((element, clipId) => {
-      const active = activeByClip.get(clipId);
+    const keys = mediaInstanceKeysRef.current;
+    const activeByInstance = new Map(visualItems.map(item => [keys.get(item.id), { item, audible: false }]));
+    audioItems.forEach(item => activeByInstance.set(keys.get(item.id), { item, audible: true }));
+    mediaElementsRef.current.forEach((element, key) => {
+      const active = activeByInstance.get(key);
       if (!active) {
         element.pause?.();
         return;
@@ -467,12 +472,12 @@ export function AssemblyNodeBody({
       if (canvas.height !== height) canvas.height = height;
       context.drawImage(cached, 0, 0, canvas.width, canvas.height);
       lastPreviewEmitRef.current = emission.scheduledAt;
-      publishPreviewFrame(cached.src, state, time, now, true);
+      publishPreviewFrame(canvas, state, time, now, cached);
       return;
     }
     const layers = [...assemblyActiveClips(state, time, "visual")].reverse();
     const drawableLayers = layers.map((item) => {
-      const element = mediaElementsRef.current.get(item.id);
+      const element = mediaElementsRef.current.get(mediaInstanceKeysRef.current.get(item.id));
       const sourceTime = assemblyClipSourceTime(item, time);
       return {
         element,
@@ -496,16 +501,24 @@ export function AssemblyNodeBody({
     });
 
     lastPreviewEmitRef.current = emission.scheduledAt;
-    try {
-      publishPreviewFrame(canvas.toDataURL("image/jpeg", 0.72), state, time, now);
-    } catch (error) {
-      console.warn("Timeline could not export its live preview frame.", error);
-    }
+    publishPreviewFrame(canvas, state, time, now);
   }
 
-  function publishPreviewFrame(url, state, time, now, decoded = false) {
-    publishAssemblyLiveFrame({ nodeId: node.id, url, frameTime: time, targetFrameRate: state.frameRate, emittedAt: now, decoded });
-    if (lastGraphPreviewCheckpointRef.current === 0 || now - lastGraphPreviewCheckpointRef.current >= graphPreviewCheckpointIntervalMs) {
+  function publishPreviewFrame(canvas, state, time, now, cached) {
+    const playing = playingRef.current;
+    const checkpoint = lastGraphPreviewCheckpointRef.current === 0 ||
+      now - lastGraphPreviewCheckpointRef.current >= graphPreviewCheckpointIntervalMs;
+    let url = "";
+    if (checkpoint || !playing) {
+      try {
+        url = cached?.src || canvas.toDataURL("image/jpeg", 0.72);
+      } catch (error) {
+        reportPreviewFailure("frame snapshot", error);
+      }
+    }
+    publishAssemblyLiveFrame({ nodeId: node.id, url, canvas: playing ? canvas : null,
+      frameTime: time, targetFrameRate: state.frameRate, emittedAt: now, decoded: Boolean(cached) });
+    if (checkpoint && url) {
       lastGraphPreviewCheckpointRef.current = now;
       onUpdate(node.id, { assemblyFrameUrl: url, assemblyFrameTime: time });
     }
@@ -1183,6 +1196,11 @@ export function AssemblyNodeBody({
                       {track.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
                     </IconButton>
                   )}
+                  <IconButton title={`Solo ${track.name}`} pressed={timeline.soloTrackId === track.id}
+                    active={timeline.soloTrackId === track.id} onClick={() => {
+                      const current = timelineRef.current;
+                      commitTimeline(setAssemblyView(current, { soloTrackId: current.soloTrackId === track.id ? "" : track.id }));
+                    }}>S</IconButton>
                   <IconButton title={track.muted ? "Unmute track" : "Mute track"} onClick={() => commitTimeline(updateAssemblyTrack(timelineRef.current, track.id, { muted: !track.muted }))}>
                     {track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
                   </IconButton>
@@ -1320,7 +1338,15 @@ export function AssemblyNodeBody({
         {previewMediaInstances.map(({ key, media }) => media.type === "image" ? (
           <img key={key} ref={mediaElementCallback(key)} crossOrigin="anonymous" src={displayMediaUrl(media.url)} alt="" onLoad={handleMediaReady} />
         ) : media.type === "video" ? (
-          <video key={key} ref={mediaElementCallback(key)} crossOrigin="anonymous" src={displayMediaUrl(media.url)} preload="metadata" playsInline onLoadedMetadata={handleMediaReady} onLoadedData={(event) => handleVideoMediaReady(key, event.currentTarget)} onSeeked={(event) => handleVideoMediaReady(key, event.currentTarget)} />
+          <video key={key} ref={mediaElementCallback(key)} crossOrigin="anonymous" src={assemblyPreviewMediaUrl(media)} preload="metadata" playsInline
+            onLoadedMetadata={handleMediaReady}
+            onLoadedData={event => handleVideoMediaReady(key, event.currentTarget)}
+            onSeeked={event => handleVideoMediaReady(key, event.currentTarget)}
+            onError={event => {
+              const original = displayMediaUrl(media.url);
+              if (event.currentTarget.getAttribute("src") !== original) event.currentTarget.src = original;
+            }}
+          />
         ) : (
           <audio key={key} ref={mediaElementCallback(key)} crossOrigin="anonymous" src={displayMediaUrl(media.url)} preload="metadata" onLoadedMetadata={handleMediaReady} />
         ))}
@@ -1348,8 +1374,8 @@ export function AssemblyNodeBody({
   }
 }
 
-function IconButton({ active = false, disabled = false, title, onClick, children }) {
-  return <button type="button" className={`assembly-icon-button ${active ? "active" : ""}`} disabled={disabled} title={title} aria-label={title} onClick={onClick}>{children}</button>;
+function IconButton({ active = false, disabled = false, title, pressed, onClick, children }) {
+  return <button type="button" className={`assembly-icon-button ${active ? "active" : ""}`} disabled={disabled} title={title} aria-label={title} aria-pressed={pressed} onClick={onClick}>{children}</button>;
 }
 
 function findClip(state, clipId) {

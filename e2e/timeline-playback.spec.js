@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openFixture } from './helpers.mjs';
+import { openFixture, wireAttachmentErrors } from './helpers.mjs';
 import { canvasFixture } from './fixtures.mjs';
 
 test('Timeline opens wider with both yellow actions on the second footer row', async ({ page }) => {
@@ -19,6 +19,127 @@ test('Timeline opens wider with both yellow actions on the second footer row', a
   const render = await node.getByRole('button', { name: 'Render Timeline' }).boundingBox();
   expect(extract.y).toBeCloseTo(render.y, 0);
   expect(extract.y).toBeGreaterThan(Math.max(...controls.map(item => item.bottom)));
+});
+
+test('Timeline stretches beyond 12000 pixels and restores its width on reload', async ({ page }) => {
+  const { errors, fixture } = await openFixture(page, { timeline: true, scale: 0.08 });
+  const timeline = page.locator('[data-node-card-id="timeline"]');
+  const handle = timeline.getByRole('button', { name: 'Resize node', exact: true });
+  const trackViewport = timeline.locator('.assembly-timeline-scroll');
+  const width = () => timeline.evaluate(element => parseFloat(getComputedStyle(element).width));
+  const wiresAreAttached = async () => (await wireAttachmentErrors(page, fixture.edges))
+    .every(edge => !edge.missing && edge.start < 2 && edge.end < 2);
+
+  await expect(timeline).toHaveCSS('width', '1700px');
+  const initialTrackWidth = await trackViewport.evaluate(element => element.clientWidth);
+  const initialHeight = await timeline.evaluate(element => getComputedStyle(element).height);
+  await expect.poll(wiresAreAttached).toBe(true);
+  const box = await handle.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 900, y, { steps: 12 });
+  await expect.poll(width).toBeGreaterThan(12000);
+  await expect.poll(wiresAreAttached).toBe(true);
+  await page.mouse.up();
+  const wideWidth = await width();
+  await expect(timeline).toHaveCSS('height', initialHeight);
+  await expect.poll(() => trackViewport.evaluate(element => element.clientWidth)).toBeGreaterThan(initialTrackWidth + 10000);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('seedance-node-editor-draft-v1'))
+    .nodes.find(node => node.id === 'timeline').data.nodeWidth)).toBe(wideWidth);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Nodes', exact: true }).click();
+  await expect.poll(width).toBe(wideWidth);
+  await expect.poll(wiresAreAttached).toBe(true);
+
+  const wideBox = await handle.boundingBox();
+  const wideX = wideBox.x + wideBox.width / 2;
+  const wideY = wideBox.y + wideBox.height / 2;
+  await page.mouse.move(wideX, wideY);
+  await page.mouse.down();
+  await page.mouse.move(wideX - 900, wideY, { steps: 12 });
+  await page.mouse.up();
+  await expect(timeline).toHaveCSS('width', '1700px');
+  await expect.poll(wiresAreAttached).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("Timeline uses a local playback copy for large video and keeps one decoder through continuous splits", async ({ page }) => {
+  const fixture = canvasFixture({ timeline: true, scale: 0.6 });
+  const timelineData = fixture.nodes[0].data.assembly;
+  Object.assign(timelineData.media[0], { width: 3840, height: 2160 });
+  const clip = timelineData.tracks[0].clips[0];
+  timelineData.tracks[0].clips = [
+    { ...clip, duration: 1 },
+    { ...clip, id: "second", start: 1, duration: 1, sourceIn: 1 }
+  ];
+  const { errors } = await openFixture(page, { fixture });
+  const node = page.locator('[data-node-card-id="timeline"]');
+  const preview = page.locator('[data-node-card-id="viewer"] .preview-stage img');
+  const videos = node.locator(".assembly-media-pool video");
+  await expect(videos).toHaveCount(1);
+  await expect(videos).toHaveAttribute("src", /\/api\/video-preview\?profile=timeline&url=/);
+  await expect.poll(() => videos.evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2);
+  await expect(preview).toHaveAttribute("src", /^data:image\/jpeg/);
+
+  await node.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => videos.evaluate(video => video.currentTime)).toBeGreaterThan(0.65);
+  await videos.evaluate(video => {
+    video.dataset.seeks = "0";
+    video.addEventListener("seeking", () => { video.dataset.seeks = String(Number(video.dataset.seeks) + 1); });
+  });
+  const beforeCut = await preview.getAttribute("src");
+  await expect.poll(() => videos.evaluate(video => video.currentTime)).toBeGreaterThan(1.25);
+  await expect(videos).toHaveAttribute("data-seeks", "0");
+  await expect.poll(() => preview.getAttribute("src")).not.toBe(beforeCut);
+  expect(errors).toEqual([]);
+});
+
+test('Timeline solos one hidden video or muted audio track and restores the regular mix', async ({ page }) => {
+  const fixture = canvasFixture({ timeline: true, scale: 0.75 });
+  const { assembly } = fixture.nodes[0].data;
+  const picture = (id, color) => ({ id, type: 'image', width: 640, height: 360, duration: 5,
+    url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="${color}"/></svg>`) });
+  assembly.media = [picture('green', 'lime'), picture('blue', 'blue'),
+    { id: 'speech', type: 'audio', duration: 5, url: '/uploads/fixture/speech.wav' }];
+  assembly.tracks = [
+    { id: 'v1', name: 'V1', type: 'video', clips: [{ id: 'green-clip', mediaId: 'green', start: 0, duration: 5 }] },
+    { id: 'v2', name: 'V2', type: 'video', hidden: true, clips: [{ id: 'blue-clip', mediaId: 'blue', start: 0, duration: 5 }] },
+    { id: 'a1', name: 'A1', type: 'audio', muted: true, clips: [{ id: 'audio-clip', mediaId: 'speech', start: 0, duration: 5 }] }
+  ];
+  const { errors } = await openFixture(page, { fixture });
+  const timeline = page.locator('[data-node-card-id="timeline"]');
+  const canvas = timeline.locator('.assembly-frame-canvas');
+  const pixel = () => canvas.evaluate(element => [...element.getContext('2d').getImageData(10, 10, 1, 1).data]);
+  const soloVideo = timeline.getByRole('button', { name: 'Solo V2', exact: true });
+  const soloAudio = timeline.getByRole('button', { name: 'Solo A1', exact: true });
+
+  await expect.poll(pixel).toEqual([0, 255, 0, 255]);
+  await soloVideo.click();
+  await expect(soloVideo).toHaveAttribute('aria-pressed', 'true');
+  await expect(timeline.getByRole('button', { name: 'Show track', exact: true })).toBeVisible();
+  await expect.poll(pixel).toEqual([0, 0, 255, 255]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('seedance-node-editor-draft-v1'))
+    .nodes.find(node => node.id === 'timeline').data.assembly.soloTrackId)).toBe('v2');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Nodes', exact: true }).click();
+  await expect(soloVideo).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(pixel).toEqual([0, 0, 255, 255]);
+  await soloAudio.click();
+  await expect(soloVideo).toHaveAttribute('aria-pressed', 'false');
+  await expect(soloAudio).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(pixel).toEqual([0, 0, 0, 255]);
+  await timeline.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => timeline.locator('.assembly-media-pool audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0);
+  await timeline.getByRole('button', { name: 'Pause', exact: true }).click();
+  await soloAudio.click();
+  await expect(soloAudio).toHaveAttribute('aria-pressed', 'false');
+  await expect(timeline.getByRole('button', { name: 'Unmute track', exact: true })).toBeVisible();
+  await expect.poll(pixel).toEqual([0, 255, 0, 255]);
+  expect(errors).toEqual([]);
 });
 
 test('Timeline adds a large connected Preview above the tracks that follows its transport', async ({ page }) => {
@@ -179,22 +300,25 @@ test('Timeline warms a complete layered preview and plays cached frames through 
   expect(errors).toEqual([]);
 });
 
-test('Timeline playback keeps a decoded viewer frame across live updates', async ({ page }) => {
+test('Timeline playback paints the live viewer without waiting for snapshot updates', async ({ page }) => {
   const { errors } = await openFixture(page, { timeline: true, scale: 0.7 });
   const image = page.locator('[data-node-card-id="viewer"] img').first();
   await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await page.locator('[data-node-card-id="timeline"]').getByRole('button', { name: 'Play', exact: true }).click();
-  const samples = await image.evaluate(img => new Promise(resolve => {
-    let frames = 0, missing = 0; const urls = new Set();
+  const viewerCanvas = page.locator('[data-node-card-id="viewer"] .timeline-preview-live-canvas');
+  await expect(viewerCanvas).toBeVisible();
+  const samples = await viewerCanvas.evaluate(canvas => new Promise(resolve => {
+    let frames = 0, missing = 0;
+    const times = new Set();
     function sample() {
-      urls.add(img.src);
-      if (!img.complete || !img.naturalWidth) missing++;
-      if (++frames >= 70) resolve({ missing, updates: urls.size });
+      times.add(canvas.dataset.frameTime);
+      if (!canvas.dataset.active || !canvas.width || !canvas.height) missing++;
+      if (++frames >= 70) resolve({ missing, updates: times.size });
       else requestAnimationFrame(sample);
     }
     requestAnimationFrame(sample);
   }));
-  expect(samples.updates).toBeGreaterThan(8);
+  expect(samples.updates).toBeGreaterThan(16);
   expect(samples.missing).toBe(0);
   expect(errors).toEqual([]);
 });

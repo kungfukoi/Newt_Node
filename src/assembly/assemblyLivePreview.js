@@ -1,3 +1,13 @@
+import { displayMediaUrl, isLocalDraggableMediaUrl } from "../mediaAssets.js";
+import { assemblyClipPlaybackRate, assemblyClipSourceTime } from "./assemblyState.js";
+
+export function assemblyPreviewMediaUrl(media) {
+  const url = media?.url || "";
+  const isLargeLocalVideo = media?.type === "video" && media.width * media.height > 1920 * 1080 &&
+    isLocalDraggableMediaUrl(url) && /\.(mp4|mov|qt|webm)$/i.test(url.split(/[?#]/)[0]);
+  return displayMediaUrl(isLargeLocalVideo ? `/api/video-preview?profile=timeline&url=${encodeURIComponent(url)}` : url);
+}
+
 export function assemblyPreviewSeekTolerance(frameRate = 24) {
   const fps = Math.max(1, Number(frameRate) || 24);
   return Math.max(0.004, 0.55 / fps);
@@ -62,13 +72,29 @@ export function assemblyMediaTechnicalReadout(media = {}) {
 
 export function assemblyPreviewMediaInstances(state = {}) {
   const mediaById = new Map((Array.isArray(state.media) ? state.media : []).map((media) => [media.id, media]));
-  return (Array.isArray(state.tracks) ? state.tracks : []).flatMap((track) =>
-    (Array.isArray(track.clips) ? track.clips : []).map((clip) => ({
-      key: String(clip.id || ""),
-      clip,
-      media: mediaById.get(clip.mediaId)
-    }))
-  ).filter((item) => item.key && item.media);
+  return (Array.isArray(state.tracks) ? state.tracks : []).flatMap(track => {
+    const clips = Array.isArray(track.clips) ? [...track.clips].sort((a, b) => a.start - b.start) : [];
+    const instances = [];
+    let previous;
+    for (const clip of clips) {
+      const key = String(clip.id || "");
+      const media = mediaById.get(clip.mediaId);
+      if (!key || !media) {
+        previous = undefined;
+        continue;
+      }
+      if (media.type === "video" && previous?.mediaId === clip.mediaId && !previous.reverse && !clip.reverse &&
+          assemblyClipPlaybackRate(previous) === assemblyClipPlaybackRate(clip) &&
+          Math.abs(previous.start + previous.duration - clip.start) < 1e-6 &&
+          Math.abs(assemblyClipSourceTime(previous, clip.start) - clip.sourceIn) < 1e-6) {
+        instances.at(-1).clipIds.push(key);
+      } else {
+        instances.push({ key, clipIds: [key], media });
+      }
+      previous = clip;
+    }
+    return instances;
+  });
 }
 
 export function assemblyPreviewTargetFrameRate(frameRate = 24) {

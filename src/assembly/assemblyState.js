@@ -60,6 +60,7 @@ export function normalizeAssemblyState(value = {}) {
     outPoint,
     loopInOut: Boolean(source.loopInOut && inPoint !== null && outPoint !== null && outPoint > inPoint),
     selectedClipId: String(source.selectedClipId || ""),
+    soloTrackId: trackIds.has(source.soloTrackId) ? source.soloTrackId : "",
     tracks: normalizedTracks.map((track) => ({
       ...track,
       clips: track.clips.filter((clip) => trackIds.has(track.id) && mediaIds.has(clip.mediaId))
@@ -98,13 +99,18 @@ export function assemblyFrameDuration(state) {
   return 1 / normalizeAssemblyState(state).frameRate;
 }
 
+export function assemblyPreviewTracks(state, type = "visual") {
+  const { soloTrackId, tracks } = state;
+  const candidates = soloTrackId ? tracks.filter(track => track.id === soloTrackId) : tracks;
+  return candidates.filter(track => type === "visual"
+    ? visualTrackTypes.has(track.type) && (soloTrackId || !track.hidden)
+    : ["video", "audio"].includes(track.type) && (soloTrackId || !track.muted));
+}
+
 export function assemblyActiveClips(state, time = state?.playhead || 0, type = "visual") {
   const normalized = normalizeAssemblyState(state);
   const requestedVisual = type === "visual";
-  return normalized.tracks
-    .filter((track) => requestedVisual
-      ? !track.hidden && visualTrackTypes.has(track.type)
-      : !track.muted && ["video", "audio"].includes(track.type))
+  return assemblyPreviewTracks(normalized, type)
     .flatMap((track, trackIndex) => track.clips.map((clip) => ({ ...clip, track, trackIndex, media: normalized.media.find((item) => item.id === clip.mediaId) })))
     .filter((item) => item.media && (requestedVisual
       ? ["video", "image"].includes(item.media.type)
@@ -704,8 +710,9 @@ export function createAssemblyHistory(initialState, maximum = 100) {
   };
 }
 
-export function assemblyRenderPayload(state) {
+export function assemblyRenderPayload(state, { capturePreview = false } = {}) {
   const normalized = normalizeAssemblyState(state);
+  const tracks = capturePreview ? assemblyPreviewTracks(normalized) : normalized.tracks;
   return {
     version: normalized.version,
     frameRate: normalized.frameRate,
@@ -716,12 +723,12 @@ export function assemblyRenderPayload(state) {
     outPoint: normalized.outPoint,
     duration: assemblyContentDuration(normalized),
     media: normalized.media.map((item) => ({ ...item })),
-    tracks: normalized.tracks.map((track) => ({
+    tracks: tracks.map((track) => ({
       id: track.id,
       type: track.type,
       name: track.name,
       muted: track.muted,
-      hidden: track.hidden,
+      hidden: capturePreview ? false : track.hidden,
       clips: track.clips.map((clip) => ({ ...clip }))
     }))
   };

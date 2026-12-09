@@ -7617,7 +7617,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     const scope = remoteVideoScope(context);
     const { response, data } = await nodeApi.assemblyExtractFrame({
       ...context, nodeId: node.id, nodeTitle: node.data?.title || "Timeline",
-      assembly: assemblyRenderPayload(assembly), frameTime
+      assembly: assemblyRenderPayload(assembly, { capturePreview: true }), frameTime
     });
     if (!response.ok) throw new Error(data.error || "Timeline frame extraction failed.");
     if (!data.image?.localUrl) throw new Error("Timeline extraction returned no image.");
@@ -14539,7 +14539,7 @@ function NodeBody({
               {!previewItem && <span>Preview will appear here</span>}
             </div>
             {previewItem?.live && (
-              <TimelinePreviewPlaybackRate sourceNodeId={previewItem.sourceNodeId} frameTime={previewItem.frameTime} targetFrameRate={previewItem.targetFrameRate} />
+              <TimelinePreviewPlaybackRate sourceNodeId={previewItem.sourceNodeId} targetFrameRate={previewItem.targetFrameRate} />
             )}
             {previewItems.length > 1 && (
               <div className="preview-frame-nav" onPointerDown={(event) => event.stopPropagation()}>
@@ -24132,15 +24132,6 @@ function previewCropRectToPixels(rect, imageWidth, imageHeight) {
   };
 }
 
-function useTimelineLiveFrame(sourceNodeId, fallbackFrame) {
-  const [frame, setFrame] = React.useState(fallbackFrame);
-  React.useEffect(() => {
-    setFrame(fallbackFrame);
-    return subscribeAssemblyLiveFrame(sourceNodeId, setFrame);
-  }, [sourceNodeId]);
-  return frame;
-}
-
 function PreviewThumbnailStrip({ newestKey, onKeyDown, children }) {
   const strip = React.useRef(null);
   React.useLayoutEffect(() => {
@@ -24150,55 +24141,76 @@ function PreviewThumbnailStrip({ newestKey, onKeyDown, children }) {
 }
 
 function TimelineLivePreviewImage({ item, sourceLabel }) {
-  const frame = useTimelineLiveFrame(item.sourceNodeId, {
-    url: item.url,
-    frameTime: item.frameTime,
-    targetFrameRate: item.targetFrameRate
-  });
+  const canvasRef = React.useRef(null);
+  const fallbackUrl = React.useRef(item.url);
+  fallbackUrl.current = item.url;
   const [decodedUrl, setDecodedUrl] = React.useState("");
-  const presenter = React.useRef(null);
   React.useEffect(() => {
-    const next = createAssemblyFramePresenter({ present: setDecodedUrl });
-    presenter.current = next;
-    return () => { next.dispose(); presenter.current = null; };
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const context = canvas.getContext("2d");
+    let playing = false;
+    let shown = "";
+    delete canvas.dataset.active;
+    const presenter = createAssemblyFramePresenter({ present(url) {
+      shown = url;
+      setDecodedUrl(url);
+      if (!playing) delete canvas.dataset.active;
+    } });
+    presenter.offer(displayMediaUrl(fallbackUrl.current));
+    const unsubscribe = subscribeAssemblyLiveFrame(item.sourceNodeId, frame => {
+      playing = Boolean(frame.canvas && context);
+      if (playing) {
+        if (canvas.width !== frame.canvas.width) canvas.width = frame.canvas.width;
+        if (canvas.height !== frame.canvas.height) canvas.height = frame.canvas.height;
+        context.drawImage(frame.canvas, 0, 0);
+        canvas.dataset.active = "true";
+        canvas.dataset.frameTime = String(frame.frameTime);
+      }
+      if (frame.url) {
+        const url = displayMediaUrl(frame.url);
+        if (!playing && url === shown) delete canvas.dataset.active;
+        presenter.offer(url, frame.decoded);
+      }
+    });
+    return () => { unsubscribe(); presenter.dispose(); };
   }, [item.sourceNodeId]);
-  React.useEffect(() => { presenter.current?.offer(displayMediaUrl(frame?.url || item.url), frame?.decoded); }, [frame?.url, frame?.decoded, item.url, item.sourceNodeId]);
-  return <img src={decodedUrl || undefined} alt={item.label || sourceLabel} draggable={false} loading="eager" decoding="async" onError={useNewtNodeImageFallback} />;
+  return <>
+    <img src={decodedUrl || undefined} alt={item.label || sourceLabel} draggable={false} loading="eager" decoding="async" onError={useNewtNodeImageFallback} />
+    <canvas ref={canvasRef} className="timeline-preview-live-canvas" aria-hidden="true" />
+  </>;
 }
 
-function TimelinePreviewPlaybackRate({ sourceNodeId, frameTime = 0, targetFrameRate = 24 }) {
-  const liveFrame = useTimelineLiveFrame(sourceNodeId, { frameTime, targetFrameRate });
-  const deliveredFrameTime = Math.max(0, Number(liveFrame?.frameTime) || 0);
-  const samplesRef = React.useRef([]);
-  const pauseTimerRef = React.useRef(null);
-  const lastDisplayUpdateRef = React.useRef(0);
-  const playbackActiveRef = React.useRef(false);
+function TimelinePreviewPlaybackRate({ sourceNodeId, targetFrameRate = 24 }) {
+  const targetFps = Math.max(1, Number(targetFrameRate) || 24);
   const [playback, setPlayback] = React.useState({ active: false, fps: 0 });
-  const targetFps = Math.max(1, Number(liveFrame?.targetFrameRate || targetFrameRate) || 24);
-
   React.useEffect(() => {
-    const now = globalThis.performance?.now?.() || Date.now();
-    samplesRef.current = [...samplesRef.current, now].filter((sample) => now - sample <= 1000);
-    const samples = samplesRef.current;
-    const measuredFps = samples.length > 1
-      ? ((samples.length - 1) * 1000) / Math.max(1, samples.at(-1) - samples[0])
-      : 0;
-    if (measuredFps && (now - lastDisplayUpdateRef.current >= 200 || !playbackActiveRef.current)) {
-      lastDisplayUpdateRef.current = now;
-      playbackActiveRef.current = true;
-      setPlayback({ active: true, fps: measuredFps });
-    }
-    if (pauseTimerRef.current) window.clearTimeout(pauseTimerRef.current);
-    pauseTimerRef.current = window.setTimeout(() => {
-      samplesRef.current = [];
-      playbackActiveRef.current = false;
-      setPlayback((current) => ({ ...current, active: false }));
-    }, Math.max(180, (1000 / targetFps) * 4));
-    return () => {
-      if (pauseTimerRef.current) window.clearTimeout(pauseTimerRef.current);
+    let samples = [];
+    let lastDisplayUpdate = -Infinity;
+    let pauseTimer;
+    const stop = () => {
+      clearTimeout(pauseTimer);
+      samples = [];
+      lastDisplayUpdate = -Infinity;
+      setPlayback(current => current.active ? { active: false, fps: 0 } : current);
     };
-  }, [deliveredFrameTime, targetFps]);
-
+    const unsubscribe = subscribeAssemblyLiveFrame(sourceNodeId, frame => {
+      if (!frame.canvas) {
+        stop();
+        return;
+      }
+      const now = frame.emittedAt;
+      samples.push(now);
+      while (now - samples[0] > 1000) samples.shift();
+      if (samples.length > 1 && now - lastDisplayUpdate >= 200) {
+        lastDisplayUpdate = now;
+        setPlayback({ active: true, fps: (samples.length - 1) * 1000 / Math.max(1, now - samples[0]) });
+      }
+      clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(stop, Math.max(180, 4000 / targetFps));
+    });
+    return () => { unsubscribe(); clearTimeout(pauseTimer); };
+  }, [sourceNodeId, targetFps]);
   const measuredLabel = playback.active && playback.fps ? `${playback.fps.toFixed(1)} fps` : "Paused";
   return (
     <div className={`preview-live-playback-rate ${playback.active ? "active" : ""}`} aria-label={`Live preview ${measuredLabel}; timeline ${targetFps} frames per second`}>

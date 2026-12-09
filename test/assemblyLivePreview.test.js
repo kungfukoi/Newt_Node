@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assemblyMediaTechnicalReadout, assemblyPreviewElementState, assemblyPreviewLayerGeometry, assemblyPreviewMediaInstances, assemblyPreviewPlaybackCorrectionTolerance, assemblyPreviewSeekTarget, assemblyPreviewSeekTolerance, nextAssemblyPreviewEmission, requestAssemblyVideoFrame } from "../src/assembly/assemblyLivePreview.js";
+import { assemblyMediaTechnicalReadout, assemblyPreviewElementState, assemblyPreviewLayerGeometry, assemblyPreviewMediaInstances, assemblyPreviewMediaUrl, assemblyPreviewPlaybackCorrectionTolerance, assemblyPreviewSeekTarget, assemblyPreviewSeekTolerance, nextAssemblyPreviewEmission, requestAssemblyVideoFrame } from "../src/assembly/assemblyLivePreview.js";
 
 test("Timeline live preview waits for an image to decode", () => {
   const loading = assemblyPreviewElementState({ type: "image" }, { complete: false, naturalWidth: 1920, naturalHeight: 1080 });
@@ -90,6 +90,35 @@ test("Timeline live preview gives repeated source clips independent media elemen
   assert.deepEqual(instances.map((item) => item.key), ["clip-a", "clip-b"]);
   assert.equal(instances[0].media, media);
   assert.equal(instances[1].media, media);
+});
+
+test("Timeline playback copies are scoped to large managed video assets", () => {
+  const url = "/workflow-assets/workflow/outputs/source.mp4";
+  assert.equal(new URL(assemblyPreviewMediaUrl({ type: "video", url, width: 3840, height: 2160 }), "http://localhost")
+    .searchParams.get("url"), url);
+  assert.match(assemblyPreviewMediaUrl({ type: "video", url, width: 3840, height: 2160 }), /profile=timeline/);
+  assert.equal(assemblyPreviewMediaUrl({ type: "video", url, width: 1080, height: 1920 }), url);
+  assert.equal(assemblyPreviewMediaUrl({ type: "audio", url, width: 3840, height: 2160 }), url);
+  assert.equal(assemblyPreviewMediaUrl({ type: "video", url: "https://example.test/source.mp4", width: 3840, height: 2160 }),
+    "https://example.test/source.mp4");
+});
+
+test("only adjacent continuous video clips on the same track share a decoder", () => {
+  const media = { id: "video", type: "video", url: "/outputs/source.mp4" };
+  const clip = { id: "first", start: 0, duration: 1, sourceIn: 0, mediaId: media.id };
+  const instances = assemblyPreviewMediaInstances({ media: [media], tracks: [
+    { clips: [
+      { ...clip, id: "second", start: 1, sourceIn: 1 },
+      clip,
+      { ...clip, id: "jump", start: 2, sourceIn: 4 },
+      { ...clip, id: "overlap", start: 2.5, sourceIn: 4.5 },
+      { ...clip, id: "faster", start: 3.5, sourceIn: 5.5, speed: 200 }
+    ] },
+    { clips: [{ ...clip, id: "other-track" }] }
+  ] });
+  assert.deepEqual(instances.map(item => item.clipIds), [
+    ["first", "second"], ["jump"], ["overlap"], ["faster"], ["other-track"]
+  ]);
 });
 
 test("Timeline selected clip readout formats resolution and frame rate", () => {

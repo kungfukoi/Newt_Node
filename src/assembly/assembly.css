@@ -10,8 +10,10 @@
 .assembly-frame-size{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.assembly-frame-size input{width:80px}.assembly-frame-size small{color:#777}
 
 .assembly-track-row.video .assembly-track-header { grid-template-columns: minmax(0, 1fr); align-content: center; }
-.assembly-track-row.video .assembly-track-actions-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; }
-.assembly-track-row.video .assembly-track-actions-row button { width: 100%; }
+.assembly-track-row.video .assembly-track-actions-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; }
+.assembly-track-row.video .assembly-track-actions-row button { width: 100%; padding: 0; }
+.assembly-track-actions-row button[aria-pressed] { font-size: 10px; font-weight: 700; }
+.assembly-track-row.audio .assembly-track-actions-row { display: flex; gap: 1px; }
 
 .assembly-selection-marquee {
   position: absolute;

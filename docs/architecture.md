@@ -143,7 +143,7 @@ This document is the descriptive map of the current NewtNode implementation. `no
 
 ## Runtime Shape
 
-`src/assembly/assemblyFramePresenter.js` serializes image decoding and coalesces queued live frames for `TimelineLivePreviewImage`. It commits only decoded URLs and preserves the displayed frame on decode failure. `assemblyPlaybackPreviewLayers` gates incomplete playback compositions so a temporary seek does not reveal lower layers. `AssemblyNodeBody` reuses its canvas dimensions across frames. The master timeline clock and export pipeline remain unchanged.
+`src/assembly/assemblyFramePresenter.js` serializes image decoding and coalesces queued live frames for `TimelineLivePreviewImage`. It commits only decoded snapshot URLs and preserves the displayed frame on decode failure. During playback, the live frame bus copies composited canvas pixels directly to connected Preview canvases. JPEG snapshots continue on graph checkpoints and when paused. `assemblyPlaybackPreviewLayers` gates incomplete playback compositions so a temporary seek does not reveal lower layers. `AssemblyNodeBody` reuses its canvas dimensions across frames. The master timeline clock and export pipeline remain unchanged.
 
 `supportsRemoteVideoRecovery` in `src/remoteVideoJobs.js` is shared by canvas Stop and recovery eligibility, including Utility Video Outpaint. The Outpaint runner uses `runTrackedGeneration` with its node token's shared group and batch metadata. Stop sends that group to the existing durable stop-node endpoint; dismissed state survives late polling/finalization, and stopped-group tombstones prevent delayed preparation from submitting provider work.
 
@@ -420,7 +420,9 @@ The LTX SDR-to-HDR Utility route in `server/index.js` submits 65-frame batches s
 
 Timeline is the visible product name; `assembly` remains its internal node type for saved-workflow compatibility. Existing source filenames such as `AssemblyNodeBody.jsx` also remain valid implementation names until a deliberate migration updates imports, tests, docs, and old workflows together.
 
-`assemblyPreviewCache.js` prepares decoded composites ahead of Timeline playback with separate media decoders. It shares layer drawing with live rendering, releases its working decoders when the paused window is warm, and invalidates cached frames when the visual composition changes. `assemblyLiveFrameBus.js` signals viewer demand and delivers ready frames. Playback audio, the master clock, graph checkpoints, and export keep their existing owners.
+`assemblyPreviewCache.js` prepares decoded composites ahead of Timeline playback with separate media decoders. It shares layer drawing with live rendering, releases its working decoders when the paused window is warm, and invalidates cached frames when the visual composition changes. `assemblyLiveFrameBus.js` signals viewer demand and delivers ready frames. Live playback and cache decoders request the local Timeline preview profile for video above 1080p pixel area. The existing video preview route caches a seekable H.264 copy fitted inside 1280 × 1280 for these sources. Adjacent forward clips on the same track share a decoder when their source offsets and playback rates align. Playback audio, the master clock, graph checkpoints, and export keep their existing owners.
+
+The Timeline stores one optional `soloTrackId` for preview and frame extraction. The shared preview track filter invalidates the frame cache when the visual stack changes. The final render payload uses the full track list and its existing hide and mute settings.
 
 The Timeline transport can create a standard Preview node above the Timeline through the editor's connected-node creation path. `AssemblyNodeBody` draws into its hidden composition canvas and publishes `frameOut` through the live-frame bus.
 

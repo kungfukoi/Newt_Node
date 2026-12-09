@@ -1,6 +1,5 @@
-import { displayMediaUrl } from "../mediaAssets.js";
-import { assemblyActiveClips, assemblyClipSourceTime } from "./assemblyState.js";
-import { assemblyPreviewLayerGeometry, assemblyPreviewTargetFrameRate } from "./assemblyLivePreview.js";
+import { assemblyActiveClips, assemblyClipSourceTime, assemblyPreviewTracks } from "./assemblyState.js";
+import { assemblyPreviewLayerGeometry, assemblyPreviewMediaUrl, assemblyPreviewTargetFrameRate } from "./assemblyLivePreview.js";
 
 const maxFrames = 48;
 const maxBytes = 48 * 1024 * 1024;
@@ -83,16 +82,14 @@ export function createAssemblyPreviewCache(onProgress) {
       else clear();
     },
     update(nextState, time, { active, reverse, scrubbing }) {
-      if (!state || state.tracks !== nextState.tracks || state.media !== nextState.media || state.frameRate !== nextState.frameRate || state.outputWidth !== nextState.outputWidth || state.outputHeight !== nextState.outputHeight) {
+      if (!state || state.tracks !== nextState.tracks || state.soloTrackId !== nextState.soloTrackId || state.media !== nextState.media || state.frameRate !== nextState.frameRate || state.outputWidth !== nextState.outputWidth || state.outputHeight !== nextState.outputHeight) {
         const nextSignature = compositionSignature(nextState);
         if (signature !== nextSignature) {
           clear();
           signature = nextSignature;
           fps = assemblyPreviewTargetFrameRate(nextState.frameRate);
-          lastIndex = Math.ceil(fps * nextState.tracks.reduce((end, track) => {
-            if (track.hidden || track.type === "audio") return end;
-            return track.clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), end);
-          }, 0)) - 1;
+          lastIndex = Math.ceil(fps * assemblyPreviewTracks(nextState).reduce((end, track) =>
+            track.clips.reduce((max, clip) => Math.max(max, clip.start + clip.duration), end), 0)) - 1;
         }
         state = nextState;
       }
@@ -112,8 +109,8 @@ export function createAssemblyPreviewCache(onProgress) {
 
 function compositionSignature(state) {
   return JSON.stringify([state.frameRate, state.outputWidth, state.outputHeight,
-    state.media.map(({ id, type, url }) => [id, type, url]),
-    state.tracks.filter(track => track.type !== "audio").map(({ hidden, clips }) => [hidden, clips])]);
+    state.media.map(media => [media.id, media.type, assemblyPreviewMediaUrl(media)]),
+    assemblyPreviewTracks(state).map(({ id, clips }) => [id, clips])]);
 }
 
 async function composeFrame(canvas, state, time, sources, signal) {
@@ -134,7 +131,7 @@ async function composeFrame(canvas, state, time, sources, signal) {
         element.muted = true;
       }
       sources.set(clip.id, element);
-      element.src = displayMediaUrl(clip.media.url);
+      element.src = assemblyPreviewMediaUrl(clip.media);
     }
     if (clip.media.type === "image") {
       if (!element.complete || !element.naturalWidth) await waitForMedia(element, "load", signal);

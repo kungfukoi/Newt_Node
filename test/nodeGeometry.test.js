@@ -55,6 +55,13 @@ test("custom node sizes are clamped and included in estimated bounds", () => {
   );
 });
 
+test("Timeline accepts finite widths beyond the shared limits and includes them in graph bounds", () => {
+  assert.equal(normalizedNodeWidth(500, "assembly"), 1080);
+  assert.equal(normalizedNodeWidth(25000.4, "assembly"), 25000);
+  assert.equal(normalizedNodeWidth(Infinity, "assembly"), null);
+  assert.equal(graphBoundsForNodes([{ type: "assembly", x: 25, data: { nodeWidth: 25000 } }]).right, 25025);
+});
+
 test("media-bearing nodes keep enough height for an uncropped preview", () => {
   assert.equal(minimumResizableNodeHeight("imageModel"), 320);
   assert.equal(minimumResizableNodeHeight("preview"), 280);
