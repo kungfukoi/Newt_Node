@@ -8,12 +8,13 @@ import { mkdtemp, rm, writeFile, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createObjectSelectionCache } from "../server/object-selection-cache.js";
+import { listGenerationProgress } from "../server/generation-progress.js";
 
 async function fixture(run, overrides = {}) {
   const mask = await sharp({ create: { width: 16, height: 8, channels: 3, background: "white" } }).png().toBuffer();
   const calls = [], histories = [];
   const app = express(); app.use(express.json());
-  registerObjectSelectionRoutes(app, {
+  const activity = registerObjectSelectionRoutes(app, {
     limiter: (_req, _res, next) => next(), available: () => true, readSource: async () => ({ buffer: mask }),
     upload: async () => "https://example.test/input", readMask: async () => mask,
     subscribe: async (endpoint, options) => { calls.push({ endpoint, ...options }); return { requestId: randomUUID(), data: { masks: [{ url: "mask" }], individual_masks: [{ url: "mask" }] } }; },
@@ -22,7 +23,7 @@ async function fixture(run, overrides = {}) {
   const server = app.listen(0, "127.0.0.1"); await new Promise(resolve => server.once("listening", resolve));
   const post = body => fetch(`http://127.0.0.1:${server.address().port}/api/node/image-objects`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceUrl: "/uploads/test.png", requestId: randomUUID(), ...body }) });
   const cachePost = body => fetch(`http://127.0.0.1:${server.address().port}/api/node/image-object-cache`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  try { await run({ post, cachePost, calls, histories }); } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  try { await run({ post, cachePost, calls, histories, activity }); } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
 test("saved selections and boxes survive reopening and never submit inference", async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "newt-selection-state-"));
@@ -185,5 +186,103 @@ test("changed bytes at the same URL never reuse an unrelated scan, and corrupt c
   }, {
     cache: createObjectSelectionCache(directory),
     readSource: async () => ({ buffer: await sharp({ create: { width: 16, height: 8, channels: 3, background: color } }).png().toBuffer() })
+  });
+});
+
+
+test("Nano Banana 3 caches by provider and query, records usage and never falls back to SAM", async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "newt-nano-object-selection-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const image = sharp({ create: { width: 16, height: 16, channels: 3, background: "red" } });
+  const map = await image.clone().png().toBuffer();
+  const jpegMap = await image.jpeg().toBuffer();
+  const requests = [];
+  const google = { scanModel: "Nano Banana 3", scanProvider: "google" };
+  const box = { x: .5, y: .5, w: .8, h: .8, rotation: 0 };
+  await fixture(async ({ post, calls, histories, cachePost }) => {
+    assert.equal((await post({ ...google, scanProvider: "atlas" })).status, 400);
+    assert.equal((await post({ ...google, scanProvider: "fal" })).status, 400);
+    assert.equal((await post({ ...google, scanModel: undefined })).status, 400);
+    assert.equal((await post({ ...google, box, point: { x: .5, y: .5 } })).status, 400);
+    assert.equal((await post({ ...google, box: { x: 100 } })).status, 400);
+    const scan = await (await post(google)).json();
+    assert.equal(scan.model, "Nano Banana 3");
+    assert.equal(scan.masks[0].area, 128);
+    assert.equal((await (await post(google)).json()).cached, true);
+    const rescanId = randomUUID();
+    const results = await Promise.all([post({ ...google, requestId: rescanId, rescan: true }), post({ ...google, requestId: rescanId, rescan: true })]);
+    assert.deepEqual(results.map(response => response.status), [200, 200]);
+    const named = await post({ ...google, box, prompt: "lamp" });
+    assert.equal(named.status, 200);
+    assert.match(requests[2].target, /"lamp".*box/);
+    const krea = { ...google, scanProvider: "krea" };
+    const kreaScan = await post(krea);
+    assert.equal(kreaScan.status, 200);
+    assert.equal((await kreaScan.json()).masks[0].area, 128);
+    assert.equal((await (await post(krea)).json()).cached, true);
+    assert.equal((await post({ ...krea, prompt: "lamp" })).status, 502);
+    assert.equal(calls.length, 0);
+    assert.equal(requests.length, 5);
+    assert.equal(histories.length, 5);
+    assert.equal(histories[0].provider, "Google");
+    assert.equal(histories[0].settings.maskCount, 1);
+    assert.equal(histories[0].billing.outputCount, 1);
+    assert.equal(histories[3].provider, "Krea");
+    assert.match(histories[4].error, /no segmentation map/);
+    const { entries } = await (await cachePost({ sourceUrl: "/uploads/test.png" })).json();
+    assert.equal(entries.length, 3);
+    assert.equal(entries[0].options.scanProvider, "google");
+    assert.deepEqual(entries[1].options.box, box);
+    assert.equal(entries[2].options.scanProvider, "krea");
+  }, {
+    cache: createObjectSelectionCache(directory), available: provider => ["google", "krea"].includes(provider),
+    readMask: async url => { assert.equal(url, "https://example.test/krea-mask"); return jpegMap; },
+    segment: async request => {
+      requests.push(request);
+      return { provider: request.provider === "krea" ? "Krea" : "Google", requestId: randomUUID(), endpoint: "nano-segmentation",
+        imageBuffer: request.provider === "google" ? map : undefined,
+        remoteImage: request.provider === "krea" && !request.target.includes("lamp") ? { url: "https://example.test/krea-mask" } : undefined,
+        submittedPrompt: request.prompt };
+    }
+  });
+});
+
+test("retired grid scan requests fail without submitting inference or falling back", () => fixture(async ({ post, calls, histories }) => {
+  const response = await post({ sam31Scan: true });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Choose SAM 2 or Nano Banana 3/);
+  assert.equal(calls.length, 0);
+  assert.equal(histories.length, 0);
+}));
+
+
+test("Object Selection stays visible to restart checks until the provider finishes", async () => {
+  let release, started, restarting = false;
+  const providerWork = new Promise(resolve => { release = resolve; });
+  const providerStarted = new Promise(resolve => { started = resolve; });
+  const requestId = randomUUID();
+  await fixture(async ({ post, activity }) => {
+    const response = post({ requestId, prompt: "lamp" });
+    try {
+      await providerStarted;
+      assert.equal(activity.hasActiveJobs(), true);
+      const progress = () => listGenerationProgress().find(entry => entry.runId === "object-selection:" + requestId);
+      assert.equal(progress().status, "running");
+      restarting = true;
+      const blocked = await post({ prompt: "table" });
+      assert.equal(blocked.status, 503);
+      assert.match((await blocked.json()).error, /not submitted/);
+      release();
+      assert.equal((await response).status, 200);
+      assert.equal(activity.hasActiveJobs(), false);
+      assert.equal(progress().status, "completed");
+    } finally { release(); }
+  }, {
+    isRestartPending: () => restarting,
+    subscribe: async () => {
+      started();
+      await providerWork;
+      return { requestId: "submitted-selection", data: { masks: [{ url: "mask" }] } };
+    }
   });
 });

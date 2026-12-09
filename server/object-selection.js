@@ -18,7 +18,7 @@ export async function encodeObjectMask(buffer, width, height, id) {
 
 export async function readObjectMask(url, signal) {
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:") throw new Error("Fal returned an unsupported mask URL.");
+  if (parsed.protocol !== "https:") throw new Error("The provider returned an unsupported mask URL.");
   const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000) });
   if (!response.ok || !response.body) throw new Error("Could not download the object mask.");
   const reader = response.body.getReader(), chunks = []; let size = 0;

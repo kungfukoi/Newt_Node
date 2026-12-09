@@ -52,7 +52,7 @@ import { generateFlux3 } from "./flux3.js";
 import { isFlux3MaxModel, flux3MaxCost } from "../src/flux3Max.js";
 import { generateFlux3Max } from "./flux3Max.js";
 import { videoCropFilter, normalizeVideoCropSettings } from "../src/videoCrop.js";
-import { decomposeNanoBanana3, generateNanoBanana3 } from "./nano-banana-3.js";
+import { decomposeNanoBanana3, generateNanoBanana3, segmentNanoBanana3 } from "./nano-banana-3.js";
 import { estimateNanoBanana3Cost, isNanoBanana3Model, nanoBanana3FalEndpoint, nanoBanana3ModelName, nanoBanana3Providers, nanoBanana3Resolutions, validateNanoBanana3 } from "../src/nanoBanana3.js";
 import { generateNanoBanana21 } from "./nano-banana-21.js";
 import { isNanoBanana21Model, nanoBanana21AspectRatios, nanoBanana21TextEndpoint, nanoBanana21Ratios, buildNanoBanana21KreaInput } from "../src/nanoBanana21.js";
@@ -1181,10 +1181,12 @@ registerStoryboardRoutes({ post: (route, handler) => app.post(route === "/api/no
 
 registerExploreRoutes(app, { runTextLlm, runMediaDescriptionLlm, recordHistory: appendHistory, estimateCost: estimateTextProcessingCost, getModels: () => ({ openAiModel: skillDirectorOpenAiModel, falModel: skillDirectorFalModel }) });
 
-registerObjectSelectionRoutes(app, {
+const objectSelectionActivity = registerObjectSelectionRoutes(app, {
+  isRestartPending: () => restartRequested,
   cache: createObjectSelectionCache(path.join(dataDir, "object-scans")),
   limiter: imageGenerationRequestLimiter,
-  available: () => Boolean(process.env.FAL_KEY),
+  available: provider => Boolean(nanoBanana3ProviderKey(provider)),
+  segment: runNanoBanana3Segmentation,
   readSource: async sourceUrl => {
     if (!isLocalAssetUrl(sourceUrl)) throw httpError(400, "Use an image uploaded or generated in NewtNode.");
     const source = await readLocalAsset(sourceUrl);
@@ -1455,6 +1457,7 @@ function buildHealthPayload() {
       kreaModelProviders: true,
       timelineExtractFrame: true,
       flux3: true,
+      nanoBanana3ObjectSelection: true,
       nanoBanana3Layers: true,
       nanoBanana3: true,
       nanoBanana21: true,
@@ -2610,6 +2613,9 @@ function shellQuote(value) {
 }
 
 async function requestServerRestart() {
+  if (objectSelectionActivity.hasActiveJobs()) {
+    return { ok: false, scheduled: false, error: "Wait for Object Selection to finish before restarting Newt Node." };
+  }
   if (!restartRequested) {
     restartRequested = true;
     const restartDelayMs = 650;
@@ -22299,8 +22305,29 @@ async function processTextWithAtlas({ mode = "process", messages = [], text, tex
   };
 }
 
+function nanoBanana3ProviderKey(provider) {
+  return { fal: process.env.FAL_KEY, google: process.env.GOOGLE_API_KEY, krea: process.env.KREA_API_KEY }[provider];
+}
+
+async function runNanoBanana3Segmentation({ provider, ...options }) {
+  const key = nanoBanana3ProviderKey(provider);
+  const result = await segmentNanoBanana3({ ...options, provider }, {
+    key,
+    upload: (asset, index) => provider === "fal" ? uploadImageInputToFal(asset, index) : uploadAssetBufferToKrea(asset, key),
+    submit: async (endpoint, input) => {
+      if (provider === "fal") {
+        const run = await subscribeFal(endpoint, { input }, { route: "image-objects", model: nanoBanana3ModelName });
+        return { requestId: run.requestId, remoteImage: run.data?.image };
+      }
+      const run = await runKreaGeneration({ endpoint, input, label: "Nano Banana 3 Object Selection", apiKey: key });
+      return { requestId: run.requestId, remoteImage: { url: extractKreaJobResultUrl(run.job) } };
+    }
+  });
+  return { ...result, keyIdentity: { fingerprint: providerKeyFingerprint(key) } };
+}
+
 async function runNanoBanana3Layers({ provider, ...options }) {
-  const key = { fal: process.env.FAL_KEY, google: process.env.GOOGLE_API_KEY, krea: process.env.KREA_API_KEY }[provider];
+  const key = nanoBanana3ProviderKey(provider);
   const result = await decomposeNanoBanana3({ ...options, provider }, {
     key,
     upload: (asset, index) => provider === "fal" ? uploadImageInputToFal(asset, index) : uploadAssetBufferToKrea(asset, key),
@@ -22318,7 +22345,7 @@ async function runNanoBanana3Layers({ provider, ...options }) {
 }
 
 async function runNanoBanana3Provider({ provider, ...options }) {
-  const key = { fal: process.env.FAL_KEY, google: process.env.GOOGLE_API_KEY, krea: process.env.KREA_API_KEY }[provider];
+  const key = nanoBanana3ProviderKey(provider);
   if (!nanoBanana3Providers.includes(provider)) throw httpError(400, "Choose Fal, Google, or Krea for Nano Banana 3 in Settings > Model Providers > Image Model.");
   if (!key) throw httpError(400, missingModelProviderApiKeyMessage(nanoBanana3ModelName, provider));
   return generateNanoBanana3({ ...options, provider }, {

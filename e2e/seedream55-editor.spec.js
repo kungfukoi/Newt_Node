@@ -66,8 +66,9 @@ test("Seedream 5.5 separates, edits, and exports layers in a single Image Edit w
     await expect(editor.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp("^" + title + "$", "i") }) })).not.toHaveAttribute("open", "");
   }
   for (const title of ["Edit Mode", "Output"]) await expect(editor.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp("^" + title + "$") }) })).toHaveAttribute("open", "");
-  await expect(editor.getByRole("button", { name: "Move Layers", exact: true })).toBeVisible();
-  await expect(editor.getByRole("button", { name: "Edit Pixels", exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Move Layers", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(editor.getByRole("button", { name: "Edit Pixels", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.getByRole("button", { name: "Drawing layer", exact: true })).toBeEnabled();
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 420, height: 780 });
   const sourcePsd = page.waitForEvent("download");
@@ -108,6 +109,7 @@ test("Seedream 5.5 separates, edits, and exports layers in a single Image Edit w
     .toEqual({ provider: "atlas", resolution: "1.5k", textRecognition: "true", maxLayers: "13" });
   const positionX = editor.getByRole("slider", { name: "Position X" });
   await expect(positionX).toHaveValue("20");
+  await editor.getByRole("button", { name: "Move Layers", exact: true }).click();
   const selection = await editor.locator(".ies-layer-selection").boundingBox();
   expect(selection.width).toBeGreaterThan(40);
   await page.mouse.move(selection.x + 15, selection.y + 15);
@@ -131,7 +133,6 @@ test("Seedream 5.5 separates, edits, and exports layers in a single Image Edit w
   const rename = editor.getByRole("textbox", { name: "Rename layer" });
   await rename.fill("Store sign");
   await rename.press("Enter");
-  await editor.getByRole("button", { name: "Move Layers", exact: true }).click();
   const scaleHandle = editor.getByRole("button", { name: "Bottom right scale handle" });
   const bounds = await editor.getByRole("group", { name: "Layer transform" }).boundingBox();
   const corner = await scaleHandle.boundingBox();
@@ -330,6 +331,7 @@ test("Seedream 5.5 separates, edits, and exports layers in a single Image Edit w
   await page.getByRole("button", { name: "Draw and edit with Seedream 5.5" }).click();
   await expect(folder).toHaveCount(1);
   await expect(folder.getByRole("button", { name: "Store sign", exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Edit Pixels", exact: true })).toHaveAttribute("aria-pressed", "true");
   const layerRows = layers.locator(".ies-layer-row .ies-layer-row-name");
   const selectedRows = layers.locator('.ies-layer-row-name[aria-pressed="true"]');
   await layerRows.nth(0).click();

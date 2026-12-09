@@ -7,6 +7,7 @@ export const nanoBanana3AspectRatios = Object.freeze(["auto", "21:9", "16:9", "3
 export const nanoBanana3FalEndpoint = "google/nano-banana-3";
 export const nanoBanana3KreaEndpoint = "/generate/image/google/nano-banana-3";
 export const nanoBanana3GoogleModel = "gemini-nano-banana-3";
+export const nanoBanana3FalPerceptionEndpoint = "google/nano-banana-3/dense-perception";
 export const nanoBanana3FalLayersEndpoint = "google/nano-banana-3/layer-decomposition";
 export const nanoBanana3KreaLayersEndpoint = "/generate/image/google/nano-banana-3/layers";
 export const nanoBanana3MaxReferences = 14;

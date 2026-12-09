@@ -1,12 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { objectSelectionEndpoints, objectSelectionInput, validateSam2Settings } from "../../src/objectSelection.js";
+import { nanoBanana3ModelName, nanoBanana3Providers } from "../../src/nanoBanana3.js";
+import { validateBoxNameRegion } from "../image-edit-box-names.js";
+import { decodeNanoBanana3Scan, prepareNanoBanana3Scan } from "../nano-banana-3-masks.js";
 import { estimateSam31ImageCost } from "../../src/samSegmentation.js";
 import { prepareObjectSource, encodeObjectMask, readObjectMask } from "../object-selection.js";
 import { objectSourceHash, objectQueryKey } from "../object-selection-cache.js";
 import { normalizeImageEditSelectionState } from "../../src/imageEditSelectionState.js";
+import { beginGenerationProgress, updateGenerationProgress } from "../generation-progress.js";
 
-export function registerObjectSelectionRoutes(app, { limiter, available, readSource, upload, subscribe, recordHistory, sendError, readMask = readObjectMask, cache }) {
+export function registerObjectSelectionRoutes(app, { limiter, available, readSource, upload, subscribe, segment, recordHistory, sendError, readMask = readObjectMask, cache, isRestartPending = () => false }) {
   const jobs = new Map();
+  const activeJobs = () => [...jobs.values()].filter(job => !job.finished);
   // This route only reads/copies local maps. It never submits provider work.
   app.post("/api/node/image-object-cache", limiter, async (req, res) => {
     try {
@@ -37,7 +42,20 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
     try {
       const { sourceUrl, requestId, point, prompt } = req.body;
       if (req.body.rescan !== undefined && typeof req.body.rescan !== "boolean") throw Object.assign(new Error("Invalid rescan option."), { status: 400 });
-      if (!point && !prompt) {
+      const { scanModel, scanProvider, box } = req.body;
+      const nano = scanModel === nanoBanana3ModelName;
+      if ((scanModel !== undefined || scanProvider !== undefined || box !== undefined) && (!nano || !nanoBanana3Providers.includes(scanProvider) || req.body.sam2 !== undefined)) {
+        throw Object.assign(new Error("Choose Fal, Google, or Krea for Nano Banana 3 Object Selection."), { status: 400 });
+      }
+      if (box !== undefined) {
+        if (point !== undefined) throw Object.assign(new Error("Choose a box or a point, not both."), { status: 400 });
+        try { req.body.box = validateBoxNameRegion(box); }
+        catch (error) { throw Object.assign(error, { status: 400 }); }
+      }
+      if (req.body.sam31Scan !== undefined) {
+        throw Object.assign(new Error("Choose SAM 2 or Nano Banana 3 for full-image scans."), { status: 400 });
+      }
+      if (!nano && !point && !prompt) {
         try { req.body.sam2 = validateSam2Settings(req.body.sam2); }
         catch (error) { throw Object.assign(error, { status: 400 }); }
       }
@@ -47,14 +65,22 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
       const fingerprint = createHash("sha256").update(JSON.stringify(req.body)).digest("hex");
       for (const [id, job] of jobs) if (job.finished && Date.now() - job.finished > 3600000) jobs.delete(id);
       if (!jobs.has(requestId)) {
+        if (isRestartPending()) throw Object.assign(new Error("Newt Node is restarting. The selection was not submitted."), { status: 503 });
         if (jobs.size >= 1000) throw Object.assign(new Error("Object Selection is busy. Try again later."), { status: 429 });
-        if ([...jobs.values()].filter(job => !job.finished).length >= 4) throw Object.assign(new Error("Four selections are already running. Wait for one to finish."), { status: 429 });
+        if (activeJobs().length >= 4) throw Object.assign(new Error("Four selections are already running. Wait for one to finish."), { status: 429 });
         const job = { fingerprint };
+        const runId = "object-selection:" + requestId;
+        beginGenerationProgress({ runId, kind: "image", label: "Object Selection", nodeId: req.body.nodeId, nodeTitle: req.body.nodeTitle });
+        updateGenerationProgress(runId, { status: "running", phase: "generating", message: "Selecting objects" });
         job.promise = run(req).then(result => {
           job.result = result;
+          updateGenerationProgress(runId, { status: "completed", phase: "complete", percent: 100, message: "Object selection ready" });
           // Keep request tombstones after releasing old maps: never replay paid work.
           const cached = [...jobs.values()].filter(entry => entry.result);
           for (const old of cached.slice(0, Math.max(0, cached.length - 8))) old.result = null;
+        }, error => {
+          updateGenerationProgress(runId, { status: "failed", phase: "failed", message: "Object selection failed" });
+          throw error;
         }).finally(() => { job.finished = Date.now(); });
         jobs.set(requestId, job);
       }
@@ -67,16 +93,21 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
   });
 
   async function run(req) {
-    const { sourceUrl, point, prompt, sam2 } = req.body;
+    const { sourceUrl, point, prompt, sam2, box, scanModel, scanProvider } = req.body;
     const source = await readSource(sourceUrl);
     const hash = objectSourceHash(source.buffer);
-    const options = prompt ? { prompt } : point ? { point } : { sam2 };
+    const options = scanModel ? { scanModel, scanProvider, ...(point && { point }), ...(prompt && { prompt }), ...(box && { box }) }
+      : prompt ? { prompt } : point ? { point } : { sam2 };
     if (cache && !req.body.rescan) {
       const saved = (await cache.get(hash)).find(entry => entry.key === objectQueryKey(options));
       if (saved) return { ...saved.data, cached: true };
     }
-    if (!available()) throw Object.assign(new Error("Enable a Fal key in Settings to use Object Selection."), { status: 400 });
+    if (!available(scanProvider || "fal")) {
+      const message = scanModel ? "Enable the selected Image Model provider’s key in Settings to use Nano Banana 3 Object Selection." : "Enable a Fal key in Settings to use Object Selection.";
+      throw Object.assign(new Error(message), { status: 400 });
+    }
     const { data, info } = await prepareObjectSource(source.buffer).catch(() => { throw Object.assign(new Error("Use an image up to 24 megapixels."), { status: 400 }); });
+    if (scanModel) return runNanoSelection(req, hash, data, info, options);
     const sam3 = Boolean(point || prompt);
     const endpoint = objectSelectionEndpoints[sam3 ? "point" : "auto"];
     const model = sam3 ? "SAM 3.1" : "SAM 2";
@@ -107,12 +138,39 @@ export function registerObjectSelectionRoutes(app, { limiter, available, readSou
         }
       }
       if (remote.length > 128) warning = [warning, "Showing the first 128 objects; click an unhighlighted area to select it with SAM 3.1."].filter(Boolean).join(" ");
-      const data = { masks, model, warning, inherited: false };
-      if (cache) {
-        try { await cache.put(hash, options, data); }
-        catch { data.warning = [warning, "Objects are ready, but the scan could not be saved. Keep this editor open to reuse it."].filter(Boolean).join(" "); }
-      }
-      return data;
+      return saveMasks(hash, options, { masks, model, warning, inherited: false });
     } catch (error) { throw Object.assign(new Error(`${model} completed, but its masks could not be loaded. Check History before retrying. ${error.message}`), { status: 502 }); }
   }
+
+  async function runNanoSelection(req, hash, image, info, options) {
+    const { sourceUrl, requestId, projectId, projectName, nodeId, nodeTitle } = req.body;
+    const prepared = await prepareNanoBanana3Scan(image, info, options);
+    const result = await segment({ provider: options.scanProvider, ...prepared });
+    let masks = [], maskFailure, warning = "";
+    try {
+      const buffer = result.imageBuffer || (result.remoteImage?.url && await readMask(result.remoteImage.url, AbortSignal.timeout(180000)));
+      if (!buffer?.length) throw new Error("The provider returned no segmentation map.");
+      masks = await decodeNanoBanana3Scan(buffer, prepared.frame, requestId, { provider: options.scanProvider });
+    } catch (error) { maskFailure = error; }
+    try {
+      await recordHistory({ id: result.requestId || randomUUID(), requestId: result.requestId, createdAt: new Date().toISOString(), mediaType: "image",
+        provider: result.provider, modelName: nanoBanana3ModelName, endpoint: result.endpoint, keyIdentity: result.keyIdentity,
+        billing: { requestId: result.requestId, outputCount: 1, resolution: "1K" },
+        mode: "Image Edit: Object Selection", prompt: result.submittedPrompt, error: maskFailure?.message,
+        project: { id: projectId || "node-workspace", name: projectName || "Node workspace" }, node: { id: nodeId, title: nodeTitle || "Image Edit" },
+        localImage: sourceUrl, settings: { sourceUrl, ...options, imageSize: `${info.width}x${info.height}`, maskCount: masks.length, resolution: "1K" }, cost: result.cost });
+    } catch { warning = "Selection completed, but its usage could not be added to History."; }
+    if (maskFailure) throw Object.assign(new Error(`Nano Banana 3 completed, but its masks could not be loaded. Check History before retrying. ${maskFailure.message}`), { status: 502 });
+    return saveMasks(hash, options, { masks, model: nanoBanana3ModelName, provider: result.provider, warning, inherited: false });
+  }
+
+  async function saveMasks(hash, options, data) {
+    if (cache) {
+      try { await cache.put(hash, options, data); }
+      catch { data.warning = [data.warning, "Objects are ready, but the scan could not be saved. Keep this editor open to reuse it."].filter(Boolean).join(" "); }
+    }
+    return data;
+  }
+
+  return { hasActiveJobs: () => activeJobs().length > 0 };
 }

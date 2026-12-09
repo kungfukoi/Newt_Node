@@ -1,5 +1,5 @@
 import { isFlux3Model, flux3ResolutionOptions } from "../flux3.js";
-import { isNanoBanana3Model, nanoBanana3EditorResolutions, nanoBanana3LayerCounts, nanoBanana3Providers } from "../nanoBanana3.js";
+import { isNanoBanana3Model, nanoBanana3ModelName, nanoBanana3EditorResolutions, nanoBanana3LayerCounts, nanoBanana3Providers } from "../nanoBanana3.js";
 import { nanoBanana21ResolutionOptions } from "../nanoBanana21.js";
 import { imageEditRequiresFal, imageEditUsesSelectionGuide, isSeedream55Edit } from "../imageEdit.js";
 import { prepareSeedreamLabelTranslator, seedream55AspectRatios, seedream55Backgrounds, seedream55Formats, seedream55Sizes, translateSeedreamLabels } from "../seedream55Editor.js";
@@ -32,6 +32,25 @@ function IconButton({ icon: Icon, label, active = false, ...props }) {
   return <button type="button" title={label} aria-label={label} aria-pressed={active} className={`ies-icon ${active ? "active" : ""}`} {...props}><Icon size={18} /></button>;
 }
 
+const samObjectSelectionModel = "SAM 3.1";
+const sam2ScanModel = "SAM 2";
+const objectSelectionModels = [nanoBanana3ModelName, samObjectSelectionModel];
+const objectScanModels = [sam2ScanModel, nanoBanana3ModelName];
+const segmentationPreferenceKey = "newtnode-image-editor-segmentation-model";
+const scanPreferenceKey = "newtnode-image-editor-scan-model";
+
+function readSelectionModel(key, choices) {
+  try {
+    const stored = globalThis.localStorage.getItem(key);
+    return choices.includes(stored) ? stored : null;
+  } catch { return null; }
+}
+
+function scanScopeForOptions(options) {
+  if (options.scanModel) return `nano:${options.scanProvider}`;
+  return options.sam2 ? "sam2" : "sam";
+}
+
 export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvailable, atlasAvailable, googleAvailable, nanoBanana3Provider, provider: defaultProvider = falAvailable ? "fal" : "", model: selectedModel, canApply, onAccept, onClose, showApiCosts = false }) {
   const model = normalizeImageEditModel(selectedModel);
   const nanoBanana3 = isNanoBanana3Model(model);
@@ -53,6 +72,28 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const supportsLayerSeparation = nanoBanana3 || seedream;
   const layerMode = supportsLayerSeparation && mode === "layers";
   const nanoKeyAvailable = { fal: falAvailable, google: googleAvailable, krea: kreaAvailable }[nanoBanana3Provider];
+  const [segmentationPreference, setSegmentationPreference] = React.useState(() => readSelectionModel(segmentationPreferenceKey, objectSelectionModels));
+  const [scanPreference, setScanPreference] = React.useState(() => {
+    const stored = readSelectionModel(scanPreferenceKey, [...objectScanModels, samObjectSelectionModel]);
+    return stored === samObjectSelectionModel ? sam2ScanModel : stored;
+  });
+  const segmentModel = segmentationPreference || (nanoBanana3 ? nanoBanana3ModelName : samObjectSelectionModel);
+  const nanoSegmentation = segmentModel === nanoBanana3ModelName;
+  const nanoOptions = { scanModel: nanoBanana3ModelName, scanProvider: nanoBanana3Provider };
+  const scanModel = scanPreference || sam2ScanModel;
+  const nanoScan = scanModel === nanoBanana3ModelName;
+  const nanoScope = scanScopeForOptions(nanoOptions);
+  const segmentationScope = nanoSegmentation ? nanoScope : "sam";
+  const scanScope = nanoScan ? nanoScope : "sam2";
+  const scopeRef = React.useRef({ segmentationScope, scanScope });
+  scopeRef.current = { segmentationScope, scanScope };
+  const scanAvailable = nanoScan ? nanoKeyAvailable : falAvailable;
+  const nanoProviderLabel = { fal: "Fal", google: "Google", krea: "Krea" }[nanoBanana3Provider];
+  function saveSelectionModel(key, value, update) {
+    update(value);
+    setError(""); setWarning("");
+    try { globalThis.localStorage.setItem(key, value); } catch { /* The current editor can still use the choice. */ }
+  }
   const layerProvider = nanoBanana3 ? (nanoKeyAvailable ? nanoBanana3Provider : "") : atlasAvailable ? "atlas" : "";
   const provider = layerMode ? layerProvider : nanoBanana3 ? (nanoKeyAvailable ? nanoBanana3Provider : "")
     : imageEditRequiresFal(model) ? (falAvailable ? "fal" : "") : seedream ? (kreaAvailable ? "krea" : "") : defaultProvider;
@@ -78,7 +119,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const [layerSession, setLayerSession] = React.useState(null);
   const [stackDraft, setStackDraft] = React.useState(null);
   const [stackSelection, setStackSelection] = React.useState(null);
-  const [moveLayers, setMoveLayers] = React.useState(true);
+  const [moveLayers, setMoveLayers] = React.useState(false);
   const [selectionDestination, setSelectionDestination] = React.useState("");
   const layerTarget = Boolean(layerSession);
   const showComposition = layerTarget && moveLayers;
@@ -147,7 +188,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const providerAvailable = ["fal", "atlas", "krea", "google"].includes(provider);
   const providerLabel = provider === "atlas" ? "Atlas Cloud" : provider === "fal" ? "Fal" : provider === "krea" ? "Krea" : provider === "google" ? "Google" : "Unavailable";
   const resultProvider = result?.provider || result?.cost?.provider;
-  const namingBoxes = useImageEditBoxNames({ boxes, base, enabled: !blank && !reviewing, workflowContext,
+  const namingBoxes = useImageEditBoxNames({ boxes, base, enabled: !blank && !reviewing && !nanoBanana3, workflowContext,
     nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit", onWarning: setWarning,
     onNamed: ({ id, label, expectedLabel, region }) => {
       if (busyRef.current) return;
@@ -298,19 +339,25 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       }
       for (const entry of entries) objectCache.current.set(entry.key, entry.data);
       const auto = entries.filter(entry => entry.options.sam2).at(-1);
-      if (entries.length) {
-        const active = auto ? entries.slice(entries.indexOf(auto)) : entries;
-        const masks = [...new Map(active.flatMap(entry => entry.data.masks).map(mask => [mask.id, mask])).values()].slice(-256);
-        if (auto && !data.selectionState && restoreMarks) setSam2Settings(auto.options.sam2);
-        setObjectMasks(masks);
-        setInheritedScan(active.some(entry => entry.data.inherited));
-        setObjectStatus(`${masks.length} objects ready. Saved scan restored; hover to preview, click to select.`);
-      }
+      if (auto && !data.selectionState && restoreMarks) setSam2Settings(auto.options.sam2);
+      restoreObjectMap(scopeRef.current);
     }).catch(() => {
       if (!cancelled && revision === scanRevision.current) setWarning("Could not restore the saved object scan. Object Selection can try again; no segmentation was submitted.");
     }).finally(() => { if (!cancelled && mounted.current) setRestoringSelections(false); });
     return () => { cancelled = true; };
   }, [base.url]);
+  React.useEffect(() => { restoreObjectMap({ segmentationScope, scanScope }); }, [segmentationScope, scanScope]);
+
+  function restoreObjectMap(scopes) {
+    const entries = Array.from(objectCache.current, ([key, data]) => ({ options: JSON.parse(key), data }));
+    const lastScan = entries.findLastIndex(({ options }) => !options.box && !options.point && !options.prompt && scanScopeForOptions(options) === scopes.scanScope);
+    const active = entries.filter(({ options }, index) => index === lastScan || (index > lastScan && (options.point || options.prompt) && !options.box && scanScopeForOptions(options) === scopes.segmentationScope));
+    const masks = [...new Map(active.flatMap(({ data }) => data.masks).map(mask => [mask.id, mask])).values()].slice(-256);
+    setObjectMasks(masks); setHoverObject(null);
+    setInheritedScan(active.some(({ data }) => data.inherited));
+    setObjectStatus(active.length ? `${masks.length} objects ready. Saved scan restored; hover to preview, click to select.` : "");
+  }
+
   React.useLayoutEffect(() => {
     const canvas = hoverRef.current;
     if (!canvas) return;
@@ -438,12 +485,33 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     catch (failure) { setError(failure.message); }
     finally { setSaving(false); }
   }
-  async function identifyBoxObject(box, sourceBase = base) {
-    if (!falAvailable) throw new Error("Enable a Fal key to identify box objects with SAM 3.1, or use an existing Object Selection.");
-    setBusyLabel(`Identifying ${box.label} with SAM 3.1`);
+  async function requestObjectSelection(sourceBase, options, rescan) {
     const form = new FormData(); appendWorkflowContextFormFields(form, workflowContext);
-    const query = box.label.trim() && !/^Object(?: \d+)?$/i.test(box.label.trim()) ? { prompt: box.label.trim() } : { point: { x: box.source.x, y: box.source.y } };
-    const data = await nodeApi.imageObjects({ ...Object.fromEntries(form), sourceUrl: sourceBase.url, requestId: crypto.randomUUID(), nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit", ...query });
+    return nodeApi.imageObjects({ ...Object.fromEntries(form), sourceUrl: sourceBase.url, requestId: globalThis.crypto.randomUUID(),
+      nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit", ...options, rescan });
+  }
+
+  function rememberObjectResult(key, data) {
+    objectCache.current.delete(key);
+    if (objectCache.current.size >= 12) objectCache.current.delete(objectCache.current.keys().next().value);
+    objectCache.current.set(key, data);
+  }
+
+  async function identifyBoxObject(box, sourceBase = base, reselect = false) {
+    const label = box.label.trim();
+    const prompt = label && !/^Object(?: \d+)?$/i.test(label) ? label : "";
+    const sameSource = sourceBase.url === base.url;
+    if (nanoSegmentation && sameSource && !reselect) {
+      const scan = objectCache.current.get(JSON.stringify(nanoOptions));
+      const cached = objectMaskForBox(scan?.masks || [], box);
+      if (cached) return { ...box, selectionDerived: false, sourceMask: cached };
+    }
+    if (!nanoSegmentation && !falAvailable) throw new Error("Enable a Fal key to identify box objects with SAM 3.1, or use an existing Object Selection.");
+    setBusyLabel(`Identifying ${box.label} with ${segmentModel}`);
+    const query = nanoSegmentation ? { ...nanoOptions, ...(prompt && { prompt }), box: box.source }
+      : prompt ? { prompt } : { point: { x: box.source.x, y: box.source.y } };
+    const data = await requestObjectSelection(sourceBase, query, nanoSegmentation && reselect ? true : undefined);
+    if (nanoSegmentation && sameSource && mounted.current) rememberObjectResult(JSON.stringify(query), data);
     const sourceMask = objectMaskForBox(data.masks || [], box);
     if (!sourceMask) throw new Error(`No object matched "${box.label}" inside its box. Refine the description or use Object Selection, then try again.`);
     if (mounted.current) setWarning(data.warning || "");
@@ -451,9 +519,9 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   }
   async function selectBoxObject(box) {
     if (busyRef.current || !size) return;
-    busyRef.current = true; setBusy(true); setBusyLabel("Selecting box object with SAM 3.1"); setError("");
+    busyRef.current = true; setBusy(true); setBusyLabel(`Selecting box object with ${segmentModel}`); setError("");
     try {
-      const selected = await identifyBoxObject(box);
+      const selected = await identifyBoxObject(box, base, Boolean(box.sourceMask));
       if (mounted.current) commitBox(selected);
     } catch (failure) { if (mounted.current) setError(failure.message); }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
@@ -508,11 +576,12 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       { left: -width / 2, top: -height / 2, width, height });
   }
   async function findObjects(options = {}, modifiers = {}, rescan = false) {
-    if (busyRef.current || !size || reviewing || blank) return;
+    if (busyRef.current || !size || reviewing || blank || restoringSelections) return;
     setTool("object"); setLayer("selection"); setHoverObject(null);
     ++scanRevision.current;
     const kind = options.prompt ? "prompt" : options.point ? "point" : "auto";
-    if (kind === "auto") options = { ...options, sam2: sam2Settings };
+    if (kind === "auto") options = nanoScan ? nanoOptions : { sam2: sam2Settings };
+    else if (nanoSegmentation) options = { ...nanoOptions, ...options };
     const key = JSON.stringify(options);
     const apply = (data) => {
       const masks = data.masks || [];
@@ -526,17 +595,16 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         if (masks.length) selectionName.current = options.prompt;
         if (masks.length) commit([...history.marks.filter(mark => mark.layer !== "selection"), ...masks.map(mask => ({ tool: "object", layer: "selection", mask }))]);
         setObjectStatus(masks.length ? `Selected ${masks.length} matching regions. Refine with Shift/Alt or the brush.` : "No matching objects found. Try a different description; your selection is unchanged.");
-      } else setObjectStatus(masks.length ? `${masks.length} objects ready. Hover to preview; click to select.` : "No automatic objects found. Click an object to try SAM 3.1, or select by prompt.");
+      } else setObjectStatus(masks.length ? `${masks.length} objects ready. Hover to preview; click to select.` : `No automatic objects found. Click an object to try ${segmentModel}, or select by prompt.`);
       if (data.warning) setWarning(data.warning);
     };
     if (!rescan && objectCache.current.has(key)) { apply(objectCache.current.get(key)); return; }
-    busyRef.current = true; setBusy(true); setBusyLabel(kind === "auto" ? "Finding objects with SAM 2" : "Selecting with SAM 3.1"); setError(""); setWarning("");
+    const operation = kind === "auto" ? `Finding objects with ${scanModel}` : `Selecting with ${segmentModel}`;
+    busyRef.current = true; setBusy(true); setBusyLabel(operation); setError(""); setWarning("");
     try {
-      const form = new FormData(); appendWorkflowContextFormFields(form, workflowContext);
-      const data = await nodeApi.imageObjects({ ...Object.fromEntries(form), sourceUrl: base.url, requestId: globalThis.crypto.randomUUID(), nodeId: item.editContext?.nodeId || "", nodeTitle: item.label || "Image Edit", ...options, rescan });
+      const data = await requestObjectSelection(base, options, rescan);
       if (!mounted.current) return;
-      if (objectCache.current.size >= 12) objectCache.current.delete(objectCache.current.keys().next().value);
-      objectCache.current.set(key, data); apply(data);
+      rememberObjectResult(key, data); apply(data);
     } catch (failure) { if (mounted.current) setError(failure.message || "Object Selection failed."); }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
   }
@@ -1088,22 +1156,32 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
           {mode === "sketch" && <label className="ies-checkbox"><input type="checkbox" checked={blank} onChange={(e) => { setBlank(e.target.checked); if (e.target.checked) setActiveLayer("drawing"); }} />Blank canvas</label>}
           <label>Prompt<textarea className="ies-prompt" aria-label="Edit prompt" rows={5} maxLength={16000} placeholder={layerMode ? "Name the elements to separate (optional)" : mode === "remove" ? "Additional direction (optional)" : "Describe the change..."} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
           </div></details>
-          {!layerMode && tool === "boxes" && <ImageEditBoxesPanel boxes={boxes} selectedId={selectedBoxId} onSelect={setSelectedBoxId} onCommit={commitBox} onDelete={id => commit(history.marks.filter(mark => mark.id !== id))} onUploadReference={uploadBoxReference} onSelectObject={selectBoxObject} onSaveSelection={exportBoxes} namingBoxes={namingBoxes} model={model} busy={busy || saving || typeof onAccept !== "function"} />}
+          {!layerMode && tool === "boxes" && <ImageEditBoxesPanel boxes={boxes} selectedId={selectedBoxId} onSelect={setSelectedBoxId} onCommit={commitBox} onDelete={id => commit(history.marks.filter(mark => mark.id !== id))} onUploadReference={uploadBoxReference} onSelectObject={selectBoxObject} onSaveSelection={exportBoxes} namingBoxes={namingBoxes} model={model} segmentModel={segmentModel} busy={busy || saving || typeof onAccept !== "function"} />}
           {!layerMode && tool === "object" && <section className="ies-object-controls ies-panel-section"><div className="ies-section-heading"><h3>Object selection</h3></div>
+            <label>Segmentation model<select aria-label="Segmentation model" value={segmentModel} disabled={busy || saving || modelSaving}
+              onChange={event => saveSelectionModel(segmentationPreferenceKey, event.target.value, setSegmentationPreference)}>
+              {objectSelectionModels.map(choice => <option key={choice}>{choice}</option>)}
+            </select></label>
             <label>Select by prompt<textarea aria-label="Object selection prompt" rows={2} maxLength={300} placeholder="The jacket, all people…" value={selectionPrompt} onChange={e => setSelectionPrompt(e.target.value)} /></label>
-            <div className="ies-object-actions">
-              <button type="button" disabled={!size || blank || !selectionPrompt.trim()} onClick={() => findObjects({ prompt: selectionPrompt.trim() })}>Select</button>
-              <button type="button" disabled={!size || blank || !falAvailable} onClick={() => findObjects({}, {}, true)}>Scan image for objects</button>
-            </div>
-            <small>Click selects · Shift adds · Alt subtracts. Scan and Select use Fal.</small>
+            <button type="button" disabled={!size || blank || restoringSelections || !selectionPrompt.trim()} onClick={() => findObjects({ prompt: selectionPrompt.trim() })}>Select</button>
+            <small>Click selects · Shift adds · Alt subtracts.</small>
+            {nanoSegmentation
+              ? <small>{nanoKeyAvailable ? `Object selection uses ${segmentModel} through ${nanoProviderLabel}.` : "Choose Fal, Google, or Krea with an active key in Image Model settings to segment with Nano Banana 3."}</small>
+              : <small>{falAvailable ? "SAM 3.1 handles clicks, prompts and Boxes." : "Enable a Fal key in Settings for SAM segmentation."}</small>}
+            <label>Full-image scan model<select aria-label="Full-image scan model" value={scanModel} disabled={busy || saving || modelSaving}
+              onChange={event => saveSelectionModel(scanPreferenceKey, event.target.value, setScanPreference)}>
+              {objectScanModels.map(choice => <option key={choice}>{choice}</option>)}
+            </select></label>
+            {!scanAvailable && <small>{nanoScan ? "Configure the Image Model provider to scan with Nano Banana 3." : "Enable a Fal key to scan with SAM."}</small>}
+            <button type="button" disabled={!size || blank || restoringSelections || !scanAvailable} onClick={() => findObjects({}, {}, true)}>Scan image for objects</button>
 
-            <details className="ies-disclosure"><summary>Detection settings</summary><div className="ies-sam2-controls ies-section-body" role="group" aria-label="SAM 2 settings">
+            {scanModel === sam2ScanModel && <details className="ies-disclosure"><summary>Detection settings</summary><div className="ies-sam2-controls ies-section-body" role="group" aria-label="SAM 2 settings">
 
               {[["pointsPerSide", "Sampling density", 8, 64, 8, "Higher finds more small objects; takes longer."], ["confidence", "Confidence threshold", 0, 1, 0.01, "Lower keeps more candidates, including uncertain ones."], ["stability", "Stability threshold", 0, 1, 0.01, "Lower accepts less consistent boundaries."], ["minRegionArea", "Minimum region area", 0, 10000, 1, "Lower keeps smaller regions; measured in analysis pixels."]].map(([key, label, min, max, step, hint]) => <label className="ies-slider" key={key}>{label}<output>{key === "pointsPerSide" ? `${sam2Settings[key]} × ${sam2Settings[key]}` : key === "minRegionArea" ? `${sam2Settings[key]} px` : sam2Settings[key].toFixed(2)}</output><input type="range" aria-label={label} min={min} max={max} step={step} value={sam2Settings[key]} onChange={event => setSam2Settings(current => ({ ...current, [key]: Number(event.target.value) }))} /><small>{hint}</small></label>)}
 
               <button type="button" onClick={() => setSam2Settings(sam2Defaults)}>Reset detection settings</button>
               <small>Scan image for objects submits a new Fal request. Your current selection is kept.</small>
-            </div></details>
+            </div></details>}
           </section>}
           {!layerMode && !["boxes", "object", "hand"].includes(tool) && <details key={tool + layer} className="ies-disclosure ies-panel-section"><summary>{layer === "selection" ? "Selection brush settings" : "Drawing tool settings"}</summary><div className="ies-section-body ies-tool-options">{layer === "drawing" && <div className="ies-color-row" aria-label="Drawing color">{imageEditColors.map((value) => <button type="button" key={value} aria-label={`Color ${value}`} title={value} aria-pressed={color === value} className={`ies-swatch ${color === value ? "active" : ""}`} style={{ background: value }} onClick={() => setColor(value)} disabled={layer === "selection"} />)}<input aria-label="Custom drawing color" type="color" value={color} onChange={(e) => setColor(e.target.value)} disabled={layer === "selection"} /></div>}
           <label className="ies-slider">{tool === "text" ? "Text size" : "Brush size"}<output>{brushSize.toFixed(1)}</output><input aria-label="Brush size" type="range" min="0.2" max="12" step="0.2" value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} /></label>

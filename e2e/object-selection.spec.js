@@ -6,14 +6,14 @@ const masks = [
   { id: "left", width: 10, height: 10, runs: [21, 2, 31, 2], area: 4 },
   { id: "right", width: 10, height: 10, runs: [26, 2, 36, 2], area: 4 }
 ];
-async function openEditor(page, falKeyConfigured = true) {
+async function openEditor(page, falKeyConfigured = true, model = "Flux 3", settings = {}) {
   await page.addInitScript(() => sessionStorage.setItem("seedance-node-editor-draft-v1", JSON.stringify({
     nodes: [{ id: "edit-source", type: "image", x: 30, y: 30, data: { title: "Edit source", resultUrl: "/outputs/e2e/landscape.png", fileName: "landscape.png", status: "complete" } }],
     edges: [], groups: [], viewport: { x: 20, y: 20, scale: .8 }
   })));
-  const fixture = await openFixture(page, { count: 1, settings: { falKeyConfigured, userPreferences: { imageEditorModel: "Flux 3" } } });
+  const fixture = await openFixture(page, { count: 1, settings: { falKeyConfigured, ...settings, userPreferences: { imageEditorModel: model } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await page.getByRole("button", { name: `Draw and edit with ${model}`, exact: true }).click();
   await selectSourceDraft(page);
   return { ...fixture, editor: page.getByRole("dialog", { name: "Image Edit", exact: true }) };
 }
@@ -432,3 +432,151 @@ async function expandSection(editor, title) {
   const summary = editor.locator("summary").filter({ hasText: new RegExp(`^${title}$`) });
   if (await summary.evaluate(element => !element.parentElement.open)) await summary.click();
 }
+
+
+test("Nano Banana 3 uses the selected provider for scans, prompted masks, boxes, and editing without Fal", async ({ page }) => {
+  const model = "Nano Banana 3";
+  const { editor, errors } = await openEditor(page, false, model, { kreaApiKeyConfigured: true, modelProviderPreferences: { imageGeneration: "krea" } });
+  await page.route("**/api/health", route => route.fulfill({ json: { routes: { nanoBanana3: true, nanoBanana3ObjectSelection: true } } }));
+  const calls = [];
+  let boxNames = 0, form;
+  await page.route("**/api/node/identify-image-box", route => { boxNames++; return route.fulfill({ json: { label: "Other model" } }); });
+  await page.route("**/api/node/image-objects", async route => {
+    const query = route.request().postDataJSON();
+    calls.push(query);
+    await route.fulfill({ json: { model, provider: "Krea", masks: query.point || query.prompt ? [masks[1]] : masks } });
+  });
+  await page.route("**/api/node/edit-image", async route => {
+    const request = route.request();
+    form = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
+    await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", type: "image", provider: "Krea" } } });
+  });
+  await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
+  expect(calls).toHaveLength(0);
+  await expect(editor.getByText("Object selection uses Nano Banana 3 through Krea.")).toBeVisible();
+  await editor.getByRole("combobox", { name: "Full-image scan model", exact: true }).selectOption("Nano Banana 3");
+  await expect(editor.getByText("Detection settings")).toHaveCount(0);
+  await editor.getByRole("button", { name: "Scan image for objects", exact: true }).click();
+  await expect(editor.getByText("2 objects ready.", { exact: false })).toBeVisible();
+  await move(page, editor, .5, .5, true);
+  await expect.poll(() => calls.length).toBe(2);
+  await expect(editor.getByText("No object found here.", { exact: false })).toBeVisible();
+  await editor.getByLabel("Object selection prompt").fill("lamp");
+  await editor.getByRole("button", { name: "Select", exact: true }).click();
+  await expect(editor.getByText("Selected 1 matching regions.", { exact: false })).toBeVisible();
+  await editor.getByRole("button", { name: "Undo stroke", exact: true }).click();
+  await editor.getByRole("button", { name: "Boxes", exact: true }).click();
+  await move(page, editor, .05, .1); await page.mouse.down(); await move(page, editor, .36, .47); await page.mouse.up();
+  await editor.getByRole("button", { name: "Select object", exact: true }).click();
+  await expect(editor.getByText("Object selected. Check the highlighted shape.")).toBeVisible();
+  expect(calls).toHaveLength(3);
+  await editor.getByRole("button", { name: "Reselect object", exact: true }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  await expect(editor.getByRole("button", { name: "Reselect object", exact: true })).toBeVisible();
+  await editor.getByLabel("Edit prompt").fill("Move the selected object and repair the background");
+  await editor.getByRole("button", { name: "Generate Edit", exact: true }).click();
+  await expect.poll(() => form?.get("model")).toBe(model);
+  expect(form.get("provider")).toBe("krea");
+  expect(form.get("boxObjects")).not.toBeNull();
+  expect(calls[0].rescan).toBe(true);
+  expect(calls[1].point.x).toBeCloseTo(.5, 1);
+  expect(calls[2].prompt).toBe("lamp");
+  expect(calls[3].box.x).toBeCloseTo(.2, 1);
+  expect(calls[3].rescan).toBe(true);
+  for (const call of calls) expect(call).toMatchObject({ scanModel: model, scanProvider: "krea" });
+  expect(calls.every(call => call.sam2 === undefined)).toBe(true);
+  expect(boxNames).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+
+test("the segmentation picker keeps SAM scans and Boxes independent of the edit model", async ({ page }) => {
+  const { editor, errors } = await openEditor(page, true, "Nano Banana 3", {
+    kreaApiKeyConfigured: true, modelProviderPreferences: { imageGeneration: "krea" }
+  });
+  await page.route("**/api/health", route => route.fulfill({ json: { routes: { nanoBanana3: true, nanoBanana3ObjectSelection: true } } }));
+  const calls = [];
+  let editForm;
+  await page.route("**/api/node/image-objects", async route => {
+    const query = route.request().postDataJSON();
+    calls.push(query);
+    await route.fulfill({ json: { masks: query.scanModel ? [masks[0]] : [masks[1]] } });
+  });
+  await page.route("**/api/node/edit-image", async route => {
+    const request = route.request();
+    editForm = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
+    await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", type: "image", provider: "Krea" } } });
+  });
+  const activateSelection = () => editor.getByRole("button", { name: "Object Selection", exact: true }).click();
+  const scan = editor.getByRole("button", { name: "Scan image for objects", exact: true });
+  const picker = editor.getByRole("combobox", { name: "Segmentation model", exact: true });
+  const scanPicker = editor.getByRole("combobox", { name: "Full-image scan model", exact: true });
+  const selection = editor.getByLabel("Selection canvas");
+  const hover = editor.getByLabel("Object hover preview");
+  await activateSelection();
+  await expect(picker).toHaveValue("Nano Banana 3");
+  await expect(scanPicker.locator("option")).toHaveText(["SAM 2", "Nano Banana 3"]);
+  await expect(scanPicker).toHaveValue("SAM 2");
+  await scan.click();
+  await expect(editor.getByText("1 objects ready.", { exact: false })).toBeVisible();
+  expect(calls[0]).toMatchObject({ sam2: { pointsPerSide: 32 }, rescan: true });
+  expect(calls[0].scanModel).toBeUndefined();
+  await move(page, editor, .7, .3, true);
+  await expect.poll(() => alpha(selection, .7, .3)).toBe(255);
+
+  await picker.selectOption("SAM 3.1");
+  await expect(scanPicker).toHaveValue("SAM 2");
+  expect(calls).toHaveLength(1);
+  await scanPicker.selectOption("Nano Banana 3");
+  await expect(editor.getByText("Detection settings")).toHaveCount(0);
+  await move(page, editor, .7, .3);
+  await expect.poll(() => alpha(hover, .7, .3)).toBe(0);
+  expect(await alpha(selection, .7, .3)).toBe(255);
+  await scan.click();
+  await expect.poll(() => calls[1]).toMatchObject({ scanModel: "Nano Banana 3", scanProvider: "krea", rescan: true });
+  await expect(editor.getByText("1 objects ready.", { exact: false })).toBeVisible();
+  expect(calls[1].sam2).toBeUndefined();
+
+  await scanPicker.selectOption("SAM 2");
+  await expect(editor.getByText("Saved scan restored", { exact: false })).toBeVisible();
+  await move(page, editor, .7, .3);
+  await expect.poll(() => alpha(hover, .7, .3)).toBe(255);
+  await scanPicker.selectOption("Nano Banana 3");
+  await move(page, editor, .2, .3);
+  await expect.poll(() => alpha(hover, .2, .3)).toBe(255);
+  expect(calls).toHaveLength(2);
+  expect(await alpha(selection, .7, .3)).toBe(255);
+  await editor.getByRole("button", { name: "Undo stroke", exact: true }).click();
+
+  await editor.getByRole("button", { name: "Boxes", exact: true }).click();
+  await move(page, editor, .55, .1); await page.mouse.down(); await move(page, editor, .85, .48); await page.mouse.up();
+  await editor.getByLabel("Box description", { exact: true }).fill("Lamp");
+  await editor.getByRole("button", { name: "Select object", exact: true }).click();
+  await expect(editor.getByText("Object selected. Check the highlighted shape.")).toBeVisible();
+  expect(calls[2].prompt).toBe("Lamp");
+  expect(calls[2].scanModel).toBeUndefined();
+  await editor.getByLabel("Edit prompt").fill("Relight the object");
+  await editor.getByRole("button", { name: "Generate Edit", exact: true }).click();
+  await expect.poll(() => editForm?.get("model")).toBe("Nano Banana 3");
+  expect(editForm.get("provider")).toBe("krea");
+  expect(editForm.get("boxObjects")).not.toBeNull();
+  await expect(editor.getByRole("button", { name: "Continue Editing", exact: true })).toBeVisible();
+
+  await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
+  await page.getByRole("button", { name: "Draw and edit with Nano Banana 3", exact: true }).click();
+  await selectSourceDraft(page);
+  await activateSelection();
+  await expect(picker).toHaveValue("SAM 3.1");
+  await expect(scanPicker).toHaveValue("Nano Banana 3");
+  expect(calls).toHaveLength(3);
+  expect(errors).toEqual([]);
+});
+
+
+test("a saved SAM 3.1 grid scan preference opens with SAM 2", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("newtnode-image-editor-scan-model", "SAM 3.1"));
+  const { editor } = await openEditor(page, true, "Nano Banana 3", { modelProviderPreferences: { imageGeneration: "fal" } });
+  await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
+  await expect(editor.getByRole("combobox", { name: "Segmentation model", exact: true })).toHaveValue("Nano Banana 3");
+  await expect(editor.getByRole("combobox", { name: "Full-image scan model", exact: true })).toHaveValue("SAM 2");
+});

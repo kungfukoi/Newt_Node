@@ -21,6 +21,9 @@ Write-Host "Requesting a supervised NewtNode restart..."
 try {
   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/settings/restart" -ContentType "application/json" -Body '{}' -TimeoutSec 5 | Out-Null
 } catch {
+  if ($null -ne $_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 409) {
+    throw "Wait for Object Selection to finish before restarting Newt Node."
+  }
   # A busy API may not answer. Only signal this checkout's supervisor/watch process.
   & node (Join-Path $root "scripts\requestRestart.mjs")
   if ($LASTEXITCODE -ne 0) { throw "Could not request the NewtNode restart." }

@@ -256,7 +256,12 @@ export default function SettingsPage({ onUserPreferencesSaved } = {}) {
     setMessage("Restarting server...");
     setUpdateLog("");
     try {
-      await settingsApi.restart();
+      const result = await settingsApi.restart();
+      if (result.scheduled === false) {
+        setMessage(result.error || "The restart could not be scheduled.");
+        setBusy("");
+        return;
+      }
     } catch (error) {
       setMessage(`${error.message || "Restart request did not return."} Waiting for the server...`);
     }

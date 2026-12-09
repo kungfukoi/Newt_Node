@@ -45,7 +45,6 @@
 .ies-layer-source > canvas { visibility: hidden; }
 .ies-object-controls { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; border-bottom: 0; }
 .ies-object-controls small, .ies-object-controls p { color: #bbb; font-size: 11px; margin: 0; }
-.ies-object-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
 .ies-sam2-controls { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #393939; }
 .ies-sam2-controls .ies-slider small { grid-column: 1 / -1; font-weight: 400; }
 .ies-original-preview { position: absolute; inset: 0; background: #303134; pointer-events: none; }

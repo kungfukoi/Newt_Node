@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import { buildNanoBanana3UrlRequest, isNanoBanana3Model, nanoBanana3LayerOptions } from "../src/nanoBanana3.js";
-import { decomposeNanoBanana3, generateNanoBanana3 } from "../server/nano-banana-3.js";
+import { decomposeNanoBanana3, generateNanoBanana3, segmentNanoBanana3 } from "../server/nano-banana-3.js";
 import { prepareImageEdit, finishImageEdit } from "../server/image-edit.js";
 import { imageEditModelOptions } from "../src/imageEdit.js";
 import { imageModelOptions, storyboardImageModelOptions } from "../src/modelOptions.js";
@@ -138,4 +138,47 @@ test("Google layer separation retains image parts across Interactions output ste
   assert.equal(result.id, "google-job");
   assert.deepEqual(result.assets.map(asset => asset.buffer.toString()), ["background", "lamp", "sign"]);
   assert.equal(result.cost.units, 3);
+});
+
+
+test("Nano Banana 3 segmentation uses each selected provider’s lossless PNG contract", async () => {
+  const image = Buffer.from("image data");
+  const prompt = "Return an aligned instance segmentation map.";
+  const target = "the dog";
+  for (const provider of ["fal", "krea", "google"]) {
+    const result = await segmentNanoBanana3({ provider, image, prompt, target }, {
+      key: "mock",
+      upload: async asset => { assert.deepEqual(asset.buffer, image); return front; },
+      submit: async (endpoint, input) => {
+        assert.equal(input.aspect_ratio, "1:1");
+        assert.equal(input.thinking_level, "high");
+        assert.equal(input.prompt, prompt);
+        if (provider === "fal") {
+          assert.equal(endpoint, "google/nano-banana-3/dense-perception");
+          assert.equal(input.task, "instance_segmentation");
+          assert.equal(input.target, target);
+          assert.equal(input.image_url, front);
+        } else {
+          assert.equal(endpoint, "/generate/image/google/nano-banana-3");
+          assert.equal(input.task, undefined);
+          assert.deepEqual(input.image_urls, [front]);
+          assert.equal(input.output_format, "png");
+        }
+        return { requestId: "segmentation", remoteImage: { url: maskUrl } };
+      },
+      fetchImpl: async (_url, { body }) => {
+        const payload = JSON.parse(body);
+        assert.equal(payload.model, "gemini-nano-banana-3");
+        assert.equal(payload.input[1].text, prompt);
+        assert.equal(payload.response_format.mime_type, "image/png");
+        assert.equal(payload.generation_config.thinking_level, "high");
+        return Response.json({ id: "segmentation", steps: [{ type: "model_output", content: [
+          { type: "image", mime_type: "image/png", data: image.toString("base64") }
+        ] }] });
+      }
+    });
+    assert.equal(result.requestId, "segmentation");
+    if (provider === "google") assert.deepEqual(result.imageBuffer, image);
+    else assert.equal(result.remoteImage.url, maskUrl);
+  }
 });

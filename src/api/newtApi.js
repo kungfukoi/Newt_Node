@@ -491,11 +491,15 @@ export const nodeApi = {
     return ensureOk(response, data, "Could not restore the object scan.");
   },
   async imageObjects(body) {
+    if (isNanoBanana3Model(body.scanModel)) {
+      const health = await getJson("/api/health", "Could not verify Nano Banana 3 Object Selection support.");
+      if (health.routes?.nanoBanana3ObjectSelection !== true) throw new Error("Restart the NewtNode backend to activate Nano Banana 3 Object Selection. No scan was submitted.");
+    }
     let response;
     try {
       response = await fetch(localApiFetchUrl("/api/node/image-objects"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(600000) });
     } catch {
-      throw new Error("The selection connection was interrupted. Check History and Fal before trying again; the request was not retried.");
+      throw new Error("The selection connection was interrupted. Check History and the selected provider before trying again; the request was not retried.");
     }
     return ensureOk(response, await readJsonResponse(response, "Object Selection"), "Object Selection failed.");
   },
@@ -894,8 +898,10 @@ export const settingsApi = {
     return controlRequestData("/api/settings/update", jsonBody(body), "Could not update NewtNode.");
   },
 
-  restart() {
-    return controlRequestData("/api/settings/restart", jsonBody({}), "Could not restart NewtNode.");
+  async restart() {
+    const message = "Could not restart NewtNode.";
+    const { response, data } = await controlJsonApi("/api/settings/restart", jsonBody({}), message);
+    return response.status === 409 ? data : ensureOk(response, data, message);
   }
 };
 

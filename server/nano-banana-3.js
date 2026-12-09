@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import {
   buildNanoBanana3UrlRequest, estimateNanoBanana3Cost, nanoBanana3GoogleModel, validateNanoBanana3,
-  nanoBanana3FalLayersEndpoint, nanoBanana3KreaLayersEndpoint, nanoBanana3ModelName, nanoBanana3Ratios
+  nanoBanana3FalLayersEndpoint, nanoBanana3KreaLayersEndpoint, nanoBanana3FalPerceptionEndpoint, nanoBanana3ModelName, nanoBanana3Ratios
 } from "../src/nanoBanana3.js";
 
 const providerNames = { fal: "fal.ai", krea: "Krea", google: "Google" };
@@ -101,6 +101,33 @@ export async function decomposeNanoBanana3({ provider, image, width, height, pro
     amountUsd: unit.amountUsd !== null && assets.length ? Math.round(unit.amountUsd * assets.length * 10000) / 10000 : null
   };
   return { id: result.id, endpoint, assets, cost, provider: providerNames[provider], modelName: nanoBanana3ModelName };
+}
+
+export async function segmentNanoBanana3({ provider, image, prompt, target }, { key, upload, submit, fetchImpl = fetch }) {
+  const asset = pngAsset(image, "object-selection.png");
+  const options = { resolution: "1K", aspectRatio: "1:1", background: "opaque", prompt };
+  let endpoint, result;
+  if (provider === "google") {
+    endpoint = nanoBanana3GoogleModel;
+    const payload = buildNanoBanana3GoogleRequest({ ...options, images: [asset] });
+    payload.generation_config.thinking_level = "high";
+    const response = await googleInteraction(payload, key, fetchImpl);
+    const part = response.parts.findLast(part => part.type === "image" && part.data);
+    result = { requestId: response.id, imageBuffer: part && Buffer.from(part.data, "base64") };
+  } else {
+    const imageUrl = await upload(asset, 0);
+    if (provider === "fal") {
+      endpoint = nanoBanana3FalPerceptionEndpoint;
+      result = await submit(endpoint, { image_url: imageUrl, task: "instance_segmentation", target, prompt,
+        aspect_ratio: "1:1", resolution: "1K", thinking_level: "high" });
+    } else {
+      const request = buildNanoBanana3UrlRequest({ ...options, provider, imageUrls: [imageUrl] });
+      endpoint = request.endpoint;
+      result = await submit(endpoint, { ...request.input, thinking_level: "high" });
+    }
+  }
+  return { ...result, endpoint, provider: providerNames[provider], submittedPrompt: prompt,
+    cost: estimateNanoBanana3Cost({ provider, endpoint, resolution: "1K" }) };
 }
 
 export async function generateNanoBanana3({ provider, images = [], mask, ...options }, { key, upload, submitFal, submitKrea, fetchImpl = fetch }) {

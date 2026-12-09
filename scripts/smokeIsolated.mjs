@@ -255,6 +255,7 @@ try {
     await duplicateClosed;
   }
   assert.equal((await (await request("/api/health")).json()).routes.ideogram45, true);
+  assert.equal((await (await request("/api/health")).json()).routes.nanoBanana3ObjectSelection, true);
   assert.equal((await (await request("/api/health")).json()).routes.nanoBanana3Layers, true);
   assert.equal((await (await request("/api/health")).json()).routes.nanoBanana3, true);
   assert.equal((await (await request("/api/health")).json()).routes.nanoBanana21, true);

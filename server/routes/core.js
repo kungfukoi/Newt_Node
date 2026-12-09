@@ -179,7 +179,8 @@ export function registerCoreRoutes(
 
   app.post("/api/settings/restart", async (_req, res) => {
     await timedApi("settings:restart", async () => {
-      res.json(await requestServerRestart());
+      const result = await requestServerRestart();
+      res.status(result.ok ? 200 : 409).json(result);
     });
   });
 

@@ -1,5 +1,6 @@
 import React from "react";
 import { drawObjectMask } from "../objectSelection.js";
+import { isNanoBanana3Model } from "../nanoBanana3.js";
 import { boxNeedsObject, boxNeedsIdentification } from "../imageEditBoxModels.js";
 import { boxCorners, boxContextRect, boxFromDrag, transformEditBox, editBoxTags, editBoxModes, clampBoxValue } from "../imageEditBoxes.js";
 
@@ -80,9 +81,10 @@ export function ImageEditBoxesOverlay({ boxes, size, active, disabled, selectedI
   </svg>;
 }
 
-export function ImageEditBoxesPanel({ boxes, selectedId, onSelect, onCommit, onDelete, onUploadReference, onSelectObject, onSaveSelection, namingBoxes = [], model, busy }) {
+export function ImageEditBoxesPanel({ boxes, selectedId, onSelect, onCommit, onDelete, onUploadReference, onSelectObject, onSaveSelection, namingBoxes = [], model, segmentModel = "SAM 3.1", busy }) {
   const box = boxes.find(entry => entry.id === selectedId);
   const reference = boxes.find(entry => entry.mode === "reference" && entry.referenceUrl)?.referenceUrl;
+  const nanoSegmentation = isNanoBanana3Model(segmentModel);
   const sourceOnly = box && ["keep", "remove"].includes(box.mode);
   function setTarget(patch) {
     const target = { ...box.target, ...patch };
@@ -101,7 +103,7 @@ export function ImageEditBoxesPanel({ boxes, selectedId, onSelect, onCommit, onD
       <label>Name / description<input aria-label="Box description" value={box.label} maxLength={200} onChange={event => onCommit({ ...box, label: event.target.value })} /></label>
       <small className="ies-box-tag">Use {editBoxTags(boxes)[boxes.indexOf(box)]} in your edit prompt</small>
       {boxNeedsObject(box) && <>
-        {boxNeedsIdentification(box, model) && !box.sourceMask && <small>Automatic object selection adds a Fal SAM 3.1 request.</small>}
+        {boxNeedsIdentification(box, model) && !box.sourceMask && <small>{nanoSegmentation ? "Object selection reuses a matching scan or segments the box with Nano Banana 3." : "Automatic object selection adds a Fal SAM 3.1 request."}</small>}
         <button type="button" onClick={() => onSelectObject(box)}>{box.sourceMask ? "Reselect object" : "Select object"}</button>
         {box.sourceMask && <small role="status">Object selected. Check the highlighted shape.{box.selectionDerived && " Selected regions move together."}</small>}
       </>}
@@ -123,8 +125,10 @@ export function ImageEditBoxesPanel({ boxes, selectedId, onSelect, onCommit, onD
     </>}
     <details className="ies-disclosure ies-help"><summary>How to use boxes</summary><div className="ies-section-body">
       <p>Drag to move, corners to scale, and the round handle to rotate. Double-click a label to rename it. Shift-select objects before activating Boxes to move them together.</p>
-      <p>Use @tags in your prompt to refer to boxes. New boxes are named automatically; you can edit their names.</p>
-      <p>{box && boxNeedsIdentification(box, model) ? "Generate uses SAM 3.1 to identify an unselected object. This is a separate Fal request." : "FLUX uses named placement instructions. Select object when you need a precise shape."} Keep protects original pixels inside its box.</p>
+      <p>Use @tags in your prompt to refer to boxes. {isNanoBanana3Model(model) ? "Name a box to guide object selection." : "New boxes are named automatically; you can edit their names."}</p>
+      <p>{box && boxNeedsIdentification(box, model)
+        ? `Generate uses ${segmentModel} to find a mask when the box has no selected object.`
+        : "Select object when you need a precise shape."} Keep protects original pixels inside its box.</p>
     </div></details>
     {boxes.length > 0 && <details className="ies-disclosure"><summary>Export box image</summary><div className="ies-section-body">
       <small>Create a PNG with visible boxes, tags and embedded selection data.</small>
