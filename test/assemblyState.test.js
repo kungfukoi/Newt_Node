@@ -6,6 +6,7 @@ import {
   assemblyClipSourceTime,
   assemblyDuration,
   createAssemblyClipClipboard,
+  createAssemblyClipGroupMove,
   createAssemblyHistory,
   createAssemblyState,
   insertAssemblyMediaClip,
@@ -232,6 +233,72 @@ test("clips move between compatible tracks and ripple delete closes the gap", ()
   const returned = moveAssemblyClip(moved, clips[1].id, moved.tracks[0].id, 3);
   const rippled = removeAssemblyClip(returned, clips[0].id, true);
   assert.equal(rippled.tracks[0].clips[0].start, 0);
+});
+
+test("moving a Timeline selection clamps the whole group and includes linked audio once", () => {
+  const state = createAssemblyState({
+    selectedClipId: "late",
+    media: [
+      { id: "video", type: "video", url: "/v.mp4" },
+      { id: "audio", type: "audio", url: "/a.wav" }
+    ],
+    tracks: [
+      { id: "v1", type: "video", clips: [{ id: "early", mediaId: "video", start: 1, duration: 2, sourceIn: 0.25, linkGroupId: "take" }] },
+      { id: "v2", type: "video", clips: [
+        { id: "late", mediaId: "video", start: 4, duration: 1 },
+        { id: "fixed", mediaId: "video", start: 8, duration: 1 }
+      ] },
+      { id: "a1", type: "audio", clips: [{ id: "linked", mediaId: "audio", start: 1, duration: 2, linkGroupId: "take" }] }
+    ]
+  });
+
+  const move = createAssemblyClipGroupMove(state, ["early", "late"], "late");
+  const starts = value => value.tracks.map(track => track.clips.map(clip => clip.start));
+  assert.deepEqual(starts(move.move("v2", 6.9, 72, true)), [[4], [7, 8], [4]]);
+  assert.deepEqual(starts(move.move("v2", 6.9, 72, false)), [[1 + 70 / 24], [4 + 70 / 24, 8], [1 + 70 / 24]]);
+  const clamped = move.move("v2", 0, 72, true);
+  assert.deepEqual(starts(clamped), [[0], [3, 8], [0]]);
+  assert.equal(clamped.tracks[0].clips[0].sourceIn, 0.25);
+  assert.equal(clamped.selectedClipId, "late");
+  assert.deepEqual(starts(state), [[1], [4, 8], [1]]);
+
+  const withAudioSelected = createAssemblyClipGroupMove(state, ["early", "late", "linked"], "late");
+  assert.deepEqual(starts(withAudioSelected.move("v2", 0, 72, true)), starts(clamped));
+  const locked = updateAssemblyTrack(state, "a1", { locked: true });
+  assert.equal(createAssemblyClipGroupMove(locked, ["early", "late"], "late"), null);
+});
+
+test("Timeline group moves shift track assignments together and keep linked audio in sync", () => {
+  const state = createAssemblyState({
+    media: [
+      { id: "video", type: "video", url: "/v.mp4" },
+      { id: "audio", type: "audio", url: "/a.wav" }
+    ],
+    tracks: [
+      { id: "v1", type: "video", clips: [{ id: "early", mediaId: "video", start: 1, duration: 2, linkGroupId: "take" }] },
+      { id: "v2", type: "video", clips: [{ id: "late", mediaId: "video", start: 4, duration: 1 }] },
+      { id: "v3", type: "video", clips: [{ id: "fixed", mediaId: "video", start: 8, duration: 1 }] },
+      { id: "a1", type: "audio", clips: [{ id: "linked", mediaId: "audio", start: 1, duration: 2, linkGroupId: "take" }] },
+      { id: "a2", type: "audio", clips: [] }
+    ]
+  });
+  const group = createAssemblyClipGroupMove(state, ["early", "late"], "early");
+  assert.equal(group.canMoveTo("v2"), true);
+  assert.equal(group.canMoveTo("v3"), false);
+  assert.equal(group.canMoveTo("a1"), false);
+  const moved = group.move("v2", 3.9, 72, true);
+  const positions = value => Object.fromEntries(value.tracks.flatMap(track => track.clips.map(clip => [clip.id, [track.id, clip.start]])));
+  assert.deepEqual(positions(moved), {
+    early: ["v2", 4], late: ["v3", 7], fixed: ["v3", 8], linked: ["a2", 4]
+  });
+  const locked = updateAssemblyTrack(state, "v3", { locked: true });
+  assert.equal(createAssemblyClipGroupMove(locked, ["early", "late"], "early").canMoveTo("v2"), false);
+
+  const fewerTracks = { ...state, tracks: state.tracks.filter(track => track.id !== "a2") };
+  const groupWithLinkedAudio = createAssemblyClipGroupMove(fewerTracks, ["early", "late"], "early");
+  assert.deepEqual(positions(groupWithLinkedAudio.move("v2", 4, 72, false)).linked, ["a1", 4]);
+  const groupWithSelectedAudio = createAssemblyClipGroupMove(fewerTracks, ["early", "late", "linked"], "early");
+  assert.equal(groupWithSelectedAudio.canMoveTo("v2"), false);
 });
 
 test("clip moves magnetically snap their start and end edges to neighboring clips", () => {

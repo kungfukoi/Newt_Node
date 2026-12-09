@@ -47,6 +47,72 @@ test("Timeline Shift-click and marquee select clips across tracks", async ({ pag
   expect(errors).toEqual([]);
 });
 
+test("Timeline moves marquee-selected clips across tracks and undoes the entire move", async ({ page }) => {
+  const fixture = canvasFixture({ timeline: true, scale: 0.7 });
+  const { assembly } = fixture.nodes.find(node => node.id === "timeline").data;
+  const first = assembly.tracks[0].clips[0];
+  first.start = 1;
+  assembly.tracks[0].clips.push({ ...first, id: "fixed", start: 7 });
+  assembly.tracks.push(
+    { id: "v2", type: "video", clips: [{ ...first, id: "second", start: 3.5 }] },
+    { id: "v3", type: "video", clips: [] }
+  );
+  const { errors } = await openFixture(page, { fixture });
+  const timeline = page.locator('[data-node-card-id="timeline"]');
+  const clip = timeline.locator('[data-clip-id="clip"]');
+  const second = timeline.locator('[data-clip-id="second"]');
+  const fixed = timeline.locator('[data-clip-id="fixed"]');
+  const firstBox = await clip.boundingBox();
+  const secondBox = await second.boundingBox();
+  const selection = timeline.locator(".assembly-clip.selected");
+  const anchorTrack = id => timeline.locator(`[data-track-id="${id}"] [data-clip-id="clip"]`);
+  const secondTrack = id => timeline.locator(`[data-track-id="${id}"] [data-clip-id="second"]`);
+  const thirdLane = await timeline.locator('[data-track-id="v3"]').boundingBox();
+
+  await page.mouse.move(firstBox.x - 16, firstBox.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(selection).toHaveCount(2);
+
+  const pixelsPerSecond = await timeline.locator(".assembly-ruler").evaluate(element => 72 * element.getBoundingClientRect().width / element.offsetWidth);
+  const x = firstBox.x + firstBox.width / 2;
+  const y = firstBox.y + firstBox.height / 2;
+  await page.keyboard.down("Alt");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  const newX = x + 1.5 * pixelsPerSecond;
+  const nextTrackY = secondBox.y + secondBox.height / 2;
+  await page.mouse.move(newX, nextTrackY, { steps: 8 });
+  await expect(anchorTrack("v2")).toHaveCSS("left", "180px");
+  await expect(secondTrack("v3")).toHaveCSS("left", "360px");
+
+  await page.mouse.move(newX, thirdLane.y + thirdLane.height / 2, { steps: 5 });
+  await expect(anchorTrack("v1")).toHaveCount(1);
+  await expect(secondTrack("v2")).toHaveCount(1);
+  await page.mouse.move(newX, nextTrackY, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(selection).toHaveCount(2);
+  await expect(anchorTrack("v2")).toHaveCount(1);
+  await expect(secondTrack("v3")).toHaveCount(1);
+  await expect(fixed).toHaveCSS("left", "504px");
+
+  await timeline.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(anchorTrack("v1")).toHaveCSS("left", "72px");
+  await expect(secondTrack("v2")).toHaveCSS("left", "252px");
+  await timeline.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(anchorTrack("v2")).toHaveCSS("left", "180px");
+  await expect(secondTrack("v3")).toHaveCSS("left", "360px");
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1"))
+    .nodes.find(node => node.id === "timeline").data.assembly.tracks.find(track => track.id === "v2").clips.find(item => item.id === "clip")?.start)).toBe(2.5);
+  await page.reload();
+  await page.getByRole("button", { name: "Nodes", exact: true }).click();
+  await expect(anchorTrack("v2")).toHaveCSS("left", "180px");
+  await expect(secondTrack("v3")).toHaveCSS("left", "360px");
+  expect(errors).toEqual([]);
+});
+
 test("Timeline clip dragging snaps to the playhead and trim handles follow the pointer at canvas zoom", async ({ page }) => {
   const { errors } = await openFixture(page, { timeline: true, scale: 0.7 });
   const node = page.locator('[data-node-card-id="timeline"]');

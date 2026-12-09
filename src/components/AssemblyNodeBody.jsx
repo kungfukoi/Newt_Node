@@ -40,6 +40,7 @@ import {
   assemblyFrameDuration,
   clearAssemblyInOut,
   createAssemblyClipClipboard,
+  createAssemblyClipGroupMove,
   createAssemblyHistory,
   ensureAssemblyEmbeddedAudioClips,
   importAssemblyOutputItem,
@@ -697,9 +698,15 @@ export function AssemblyNodeBody({
   }
 
   function beginClipMove(event, clip, track) {
-    if (event.button !== 0 || track.locked) return false;
+    const current = timelineRef.current;
+    const ids = getSelectedClipIds(current);
+    const movingSelection = ids.length > 1 && ids.includes(clip.id);
+    if (event.button !== 0 || track.locked) return movingSelection;
+    const groupMove = movingSelection ? createAssemblyClipGroupMove(current, ids, clip.id) : null;
+    if (movingSelection && !groupMove) return true;
+
     clipDragCleanupRef.current?.();
-    const startState = setAssemblyView(timelineRef.current, { selectedClipId: clip.id });
+    const startState = movingSelection ? current : setAssemblyView(current, { selectedClipId: clip.id });
     const media = startState.media.find((item) => item.id === clip.mediaId);
     const cleanup = startAssemblyClipDrag({
       event,
@@ -711,6 +718,7 @@ export function AssemblyNodeBody({
       scrollElement: scrollRef.current,
       snapStart: snapAssemblyClipMoveStart,
       moveClip: moveAssemblyClip,
+      groupMove,
       onMove: (next, trackId) => {
         timelineRef.current = next;
         setTimeline(next);
@@ -721,7 +729,7 @@ export function AssemblyNodeBody({
         setDraggingClipId("");
         setDragTargetTrackId("");
         if (moved) commitTimeline(next);
-        else selectClips([clip.id]);
+        else if (!movingSelection) selectClips([clip.id]);
       },
       onCancel: (next) => {
         clipDragCleanupRef.current = null;
@@ -730,7 +738,8 @@ export function AssemblyNodeBody({
         replaceTimeline(next, false);
       }
     });
-    if (!cleanup) return false;
+    if (!cleanup) return movingSelection;
+    if (!movingSelection) setClipSelection(null);
     timelineRef.current = startState;
     setTimeline(startState);
     setDraggingClipId(clip.id);
@@ -749,9 +758,9 @@ export function AssemblyNodeBody({
       selectClips(ids.includes(clip.id) ? ids.filter(id => id !== clip.id) : [...ids, clip.id]);
       return;
     }
+    if (timeline.tool === "select" && beginClipMove(event, clip, track)) return;
     setClipSelection(null);
     if (timeline.tool === "slip" && beginSlip(event, clip.id)) return;
-    if (timeline.tool === "select" && beginClipMove(event, clip, track)) return;
     const next = setAssemblyView(timelineRef.current, { selectedClipId: clip.id });
     timelineRef.current = next;
     setTimeline(next);
@@ -1240,7 +1249,7 @@ export function AssemblyNodeBody({
                     <div
                       key={clip.id}
                       data-clip-id={clip.id}
-                      className={`assembly-clip ${media.type} ${selectedClipIds.has(clip.id) ? "selected" : ""} ${selectedLinkGroupId && selectedLinkGroupId === clip.linkGroupId ? "linked-selected" : ""} ${timeline.tool === "blade" ? "blade-ready" : ""} ${timeline.tool === "slip" ? "slip-ready" : ""} ${draggingClipId === clip.id ? "dragging" : ""} ${replacementClipId === clip.id ? "is-replace-target" : ""}`}
+                      className={`assembly-clip ${media.type} ${selectedClipIds.has(clip.id) ? "selected" : ""} ${selectedLinkGroupId && selectedLinkGroupId === clip.linkGroupId ? "linked-selected" : ""} ${timeline.tool === "blade" ? "blade-ready" : ""} ${timeline.tool === "slip" ? "slip-ready" : ""} ${draggingClipId && selectedClipIds.has(clip.id) ? "dragging" : ""} ${replacementClipId === clip.id ? "is-replace-target" : ""}`}
                       style={{ left: clip.start * pixelsPerSecond, width: Math.max(10, clip.duration * pixelsPerSecond), "--assembly-waveform": media.waveformUrl ? `url("${displayMediaUrl(media.waveformUrl)}")` : "none" }}
                       onPointerDown={(event) => handleClipPointerDown(event, clip, track)}
                       onPointerMove={(event) => handleClipPointerMove(event, clip)}

@@ -521,6 +521,85 @@ export function moveAssemblyClip(state, clipId, targetTrackId, start) {
   return next;
 }
 
+export function createAssemblyClipGroupMove(state, clipIds, anchorId) {
+  const current = normalizeAssemblyState(state);
+  const { tracks, frameRate } = current;
+  const selected = new Set(clipIds);
+  const source = findAssemblyClip(current, anchorId);
+  if (!source || !selected.has(anchorId)) return null;
+
+  const clips = tracks.flatMap(track => track.clips);
+  const links = new Set(clips.filter(clip => selected.has(clip.id) && clip.linkGroupId).map(clip => clip.linkGroupId));
+  const moving = new Set(clips.filter(clip => selected.has(clip.id) || links.has(clip.linkGroupId)).map(clip => clip.id));
+  const movingByTrack = tracks.map(track => track.clips.filter(clip => moving.has(clip.id)));
+  if (tracks.some((track, index) => track.locked && movingByTrack[index].length)) return null;
+
+  const earliestStart = Math.min(...clips.filter(clip => moving.has(clip.id)).map(clip => clip.start));
+  const mediaById = new Map(current.media.map(media => [media.id, media]));
+  const trackIndexes = new Map(tracks.map((track, index) => [track.id, index]));
+  const anchorTrackIndex = trackIndexes.get(source.track.id);
+  const plans = new Map();
+
+  function planForTarget(trackId) {
+    if (plans.has(trackId)) return plans.get(trackId);
+    const offset = trackIndexes.get(trackId) - anchorTrackIndex;
+    if (!Number.isInteger(offset)) return null;
+
+    const destinations = movingByTrack.map((members, index) => {
+      if (!offset || !members.length) return index;
+      const target = tracks[index + offset];
+      if (target?.type === tracks[index].type && !target.locked &&
+          members.every(clip => assemblyTrackAcceptsMedia(target, mediaById.get(clip.mediaId)))) {
+        return index + offset;
+      }
+      // A companion can stay on its track and keep sync when only its linked clip is selected.
+      return members.some(clip => selected.has(clip.id)) ? -1 : index;
+    });
+    if (destinations.includes(-1)) {
+      plans.set(trackId, null);
+      return null;
+    }
+
+    const clipsByTrack = tracks.map(() => []);
+    tracks.forEach((track, index) => {
+      for (const clip of track.clips) {
+        clipsByTrack[moving.has(clip.id) ? destinations[index] : index].push(clip);
+      }
+    });
+    const snapCandidates = clipsByTrack.flatMap(items => {
+      const members = items.filter(clip => moving.has(clip.id));
+      if (!members.length) return [];
+      const start = Math.min(...members.map(clip => clip.start));
+      const end = Math.max(...members.map(clip => clip.start + clip.duration));
+      const edges = [current.playhead, 0, ...items.filter(clip => !moving.has(clip.id))
+        .flatMap(clip => [clip.start, clip.start + clip.duration])];
+      return edges.flatMap(edge => [edge - start, edge - end]);
+    }).filter(delta => delta >= -earliestStart);
+    const plan = { offset, clipsByTrack, snapCandidates };
+    plans.set(trackId, plan);
+    return plan;
+  }
+
+  return {
+    canMoveTo: trackId => Boolean(planForTarget(trackId)),
+    move(trackId, anchorStart, pixelsPerSecond, snap) {
+      const plan = planForTarget(trackId);
+      if (!plan) return current;
+
+      const requestedDelta = Math.round((anchorStart - source.clip.start) * frameRate) / frameRate;
+      const snappedDelta = snap ? nearestAssemblyMovePoint(requestedDelta, plan.snapCandidates, frameRate, pixelsPerSecond, 8) : requestedDelta;
+      const delta = Math.max(-earliestStart, Math.round(snappedDelta * frameRate) / frameRate);
+      if (!plan.offset && !delta) return current;
+
+      return {
+        ...current,
+        tracks: tracks.map((track, index) => ({ ...track, clips: plan.clipsByTrack[index].map(clip =>
+          moving.has(clip.id) ? { ...clip, start: clip.start + delta } : clip) }))
+      };
+    }
+  };
+}
+
 export function snapAssemblyClipMoveStart(state, clipId, targetTrackId, start, pixelsPerSecond = 72, thresholdPixels = 12) {
   const current = normalizeAssemblyState(state);
   const source = findAssemblyClip(current, clipId);
@@ -528,20 +607,24 @@ export function snapAssemblyClipMoveStart(state, clipId, targetTrackId, start, p
   const requestedStart = snapAssemblyTime(current, start);
   if (!source || !target || target.locked || !assemblyTrackAcceptsMedia(target, source.media)) return requestedStart;
 
-  const threshold = Math.max(assemblyFrameDuration(current), Math.min(0.2, Math.abs(Number(thresholdPixels) || 0) / Math.max(Number.EPSILON, Number(pixelsPerSecond) || 72)));
   const edges = [current.playhead, 0, ...target.clips
     .filter((clip) => clip.id !== clipId && (!source.clip.linkGroupId || clip.linkGroupId !== source.clip.linkGroupId))
     .flatMap((clip) => [clip.start, clip.start + clip.duration])];
   const candidates = edges.flatMap((edge) => [edge, edge - source.clip.duration]).filter((value) => value >= 0);
-  let snappedStart = requestedStart;
+  return snapAssemblyTime(current, nearestAssemblyMovePoint(requestedStart, candidates, current.frameRate, pixelsPerSecond, thresholdPixels));
+}
+
+function nearestAssemblyMovePoint(requested, candidates, frameRate, pixelsPerSecond, thresholdPixels) {
+  const threshold = Math.max(1 / frameRate, Math.min(0.2, Math.abs(Number(thresholdPixels) || 0) / Math.max(Number.EPSILON, Number(pixelsPerSecond) || 72)));
+  let nearest = requested;
   let closestDistance = threshold + Number.EPSILON;
-  candidates.forEach((candidate) => {
-    const distance = Math.abs(candidate - requestedStart);
-    if (distance >= closestDistance) return;
-    snappedStart = candidate;
+  for (const candidate of candidates) {
+    const distance = Math.abs(candidate - requested);
+    if (distance >= closestDistance) continue;
+    nearest = candidate;
     closestDistance = distance;
-  });
-  return snapAssemblyTime(current, snappedStart);
+  }
+  return nearest;
 }
 
 export function splitAssemblyClip(state, clipId, time = state?.playhead || 0) {

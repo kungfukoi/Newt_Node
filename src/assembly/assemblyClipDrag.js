@@ -11,6 +11,7 @@ export function startAssemblyClipDrag({
   scrollElement,
   snapStart,
   moveClip,
+  groupMove,
   onMove,
   onFinish,
   onCancel
@@ -54,19 +55,23 @@ export function startAssemblyClipDrag({
   const renderMove = (pointer) => {
     if (!moved && Math.hypot(pointer.clientX - originPointerX, pointer.clientY - originPointerY) < 3) return;
     moved = true;
-    const hovered = hoveredLane(pointer.clientY);
-    const hoveredTrackId = hovered?.dataset.trackId || "";
-    if (hoveredTrackId && acceptsMedia(hoveredTrackId)) {
-      const crossedThreshold = hoveredTrackId === track.id || Math.abs(pointer.clientY - originPointerY) >= trackSwitchThreshold;
-      if (crossedThreshold) activeTrackId = hoveredTrackId;
+    const hoveredTrackId = hoveredLane(pointer.clientY)?.dataset.trackId || "";
+    const crossedThreshold = hoveredTrackId === track.id || Math.abs(pointer.clientY - originPointerY) >= trackSwitchThreshold;
+    if (hoveredTrackId && crossedThreshold) {
+      if (groupMove) activeTrackId = groupMove.canMoveTo(hoveredTrackId) ? hoveredTrackId : track.id;
+      else if (acceptsMedia(hoveredTrackId)) activeTrackId = hoveredTrackId;
     }
     const lane = laneForTrack(activeTrackId);
     const scale = lane.getBoundingClientRect().width / lane.offsetWidth || 1;
     const requestedStart = assemblyLocalX(lane, pointer.clientX) / pps - grabOffsetSeconds;
-    const nextStart = pointer.altKey
-      ? Math.max(0, requestedStart)
-      : snapStart(state, clip.id, activeTrackId, requestedStart, pps * scale, 8);
-    latest = moveClip(state, clip.id, activeTrackId, nextStart);
+    if (groupMove) {
+      latest = groupMove.move(activeTrackId, requestedStart, pps * scale, !pointer.altKey);
+    } else {
+      const nextStart = pointer.altKey
+        ? Math.max(0, requestedStart)
+        : snapStart(state, clip.id, activeTrackId, requestedStart, pps * scale, 8);
+      latest = moveClip(state, clip.id, activeTrackId, nextStart);
+    }
     onMove?.(latest, activeTrackId);
   };
   const queueMove = (pointerEvent) => {
@@ -87,7 +92,7 @@ export function startAssemblyClipDrag({
     window.removeEventListener("pointerup", finish);
     window.removeEventListener("pointercancel", cancel);
     try {
-      clipElement.releasePointerCapture?.(pointerId);
+      scrollElement.releasePointerCapture?.(pointerId);
     } catch {
       // Pointer capture may already have ended outside the clip.
     }
@@ -114,7 +119,7 @@ export function startAssemblyClipDrag({
 
   document.body.style.userSelect = "none";
   document.body.style.cursor = "grabbing";
-  clipElement.setPointerCapture?.(pointerId);
+  scrollElement.setPointerCapture?.(pointerId);
   window.addEventListener("pointermove", queueMove);
   window.addEventListener("pointerup", finish);
   window.addEventListener("pointercancel", cancel);
