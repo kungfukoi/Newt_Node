@@ -175,6 +175,7 @@ import { RemoteVideoAttention } from "./components/RemoteVideoAttention.jsx";
 import { NewtFlowCanvas } from "./components/NewtFlowCanvas.jsx";
 import { createViewportMotion, wheelZoomStep, isMouseWheelNotch } from "./canvasMotion.js";
 import { setCanvasNavigating } from "./canvasNavigation.js";
+import { CanvasVideo } from "./components/CanvasVideo.jsx";
 import {
   Model3DViewer,
   OutputPreviewLightbox,
@@ -14536,7 +14537,7 @@ function NodeBody({
               {previewItem?.type === "image" && (previewItem.live
                 ? <TimelineLivePreviewImage item={previewItem} sourceLabel={previewSource.label} />
                 : <img {...fullResolutionImageProps(previewItem)} key={previewItem.url} src={displayMediaUrl(fullResolutionImageUrl(previewItem))} alt={previewItem.label || previewSource.label} draggable={false} loading="lazy" decoding="async" onError={useNewtNodeImageFallback} />)}
-              {previewItem?.type === "video" && <video key={displayMediaUrl(previewItem.url)} src={displayMediaUrl(previewItem.url)} controls loop draggable={false} data-preview-video-node-id={node.id} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />}
+              {previewItem?.type === "video" && <CanvasVideo key={displayMediaUrl(previewItem.url)} item={previewItem} src={displayMediaUrl(previewItem.url)} controls loop draggable={false} data-preview-video-node-id={node.id} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />}
               {previewItem?.type === "audio" && <audio key={previewItem.url} src={displayMediaUrl(previewItem.url)} controls preload="metadata" />}
               {previewItem?.type === "model3d" && <Model3DViewer key={previewItem.url} url={previewItem.url} assets={previewItem.assets} label={previewItem.label || previewSource.label} />}
               {!previewItem && <span>Preview will appear here</span>}

@@ -24,6 +24,12 @@
   z-index: 2;
 }
 
+.newt-card-tiles { position: absolute; inset: 0; width: 0; height: 0; z-index: 1; pointer-events: none; }
+.newt-card-tiles canvas { position: absolute; pointer-events: none; }
+.newt-react-flow.distant-media .react-flow__node[data-card-tiled] { opacity: 0; }
+.newt-react-flow:not(.distant-media) .newt-card-tiles { display: none; }
+.newt-card-capture { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; contain: strict; }
+
 .newt-react-flow .react-flow__pane {
   cursor: grab;
 }

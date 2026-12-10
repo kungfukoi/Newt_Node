@@ -150,9 +150,10 @@ for (const scale of [0.0746, 0.13]) test(`hover scrubbing resumes at ${Math.roun
   } });
   const video = page.locator('[data-node-card-id="viewer"] .preview-stage video');
   const canvas = page.locator(".node-canvas");
-  await expect.poll(() => video.evaluate(element => element.readyState)).toBeGreaterThanOrEqual(2);
+  const stage = page.locator('[data-node-card-id="viewer"] .preview-stage');
+  await expect(stage.locator("[data-video-poster]")).toBeVisible();
   const moveOverVideo = async fraction => {
-    const { x, y, width, height } = await video.boundingBox();
+    const { x, y, width, height } = await stage.locator("video:visible, [data-video-poster]:visible, .canvas-video-frame:visible").boundingBox();
     await page.mouse.move(x + width * fraction, y + height / 2);
   };
   const time = () => video.evaluate(element => element.currentTime);

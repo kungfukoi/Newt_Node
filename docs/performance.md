@@ -104,6 +104,8 @@ Vite still reports expected large chunks for the node editor and Three.js. These
 
 ## React Flow Canvas Baseline
 
+At a settled zoom of 18% or below, ordinary Video inputs, model result players and connected video Previews can display a color poster while paused. Returning above 22% restores close-up rendering. An available decoded frame is drawn at the current playhead. Playing clips retain their native transport, and the gallery, comparison transport and Timeline have their own existing rendering paths. Small in-card overlays use their translucent background without backdrop blur in this range. Node bodies, handles, wires and the shadow preference retain their normal behavior.
+
 Canvas grid painting lives in an `aria-hidden`, noninteractive `.canvas-grid` leaf beside React Flow. Navigation updates its ordinary background styles; it must not write inherited viewport/grid custom properties on `.node-canvas`. Those inherited changes previously invalidated styles throughout every fully mounted node on each motion frame. React Flow continues to own the viewport transform, and nodes, media, ports, and wires retain full detail.
 
 The React Flow viewport keeps `will-change: auto` at rest and during navigation. Do not toggle forced compositor promotion with `is-navigating`: allocating and discarding the large canvas layer can cause visible flashing on some GPUs. The browser still manages compositing for the transformed viewport. The small stationary left toolbar has its own persistent transformed layer, with menu overflow preserved. The media/navigation browser tests exercise first zoom-out, return zoom, and settled frames while checking this stable hint policy; actual GPU flashing still requires verification on the affected device.
@@ -133,7 +135,7 @@ The current app uses React Flow for node transforms, handle geometry, selection,
 - React Flow owns partial-overlap marquee selection and modifier-click multi-selection. Text fields and interactive controls use the no-drag boundary so selecting text does not move a node.
 - Saved or estimated node dimensions and connected-handle bounds seed React Flow before measurement. Dynamic port or size changes must call the node-internals update path so edges stay attached.
 - Edge strokes use screen-stable non-scaling rendering and sit behind node cards. Processing edges retain Newt's animated dash cue.
-- The low-zoom canvas must not introduce raster proxy layers, grayscale bars, or remount flicker. Full node content may become visually tiny, but it remains the same node UI and graph structure.
+- Cached canvas tiles are enabled by default on browsers with native HTML-in-canvas capture. At distant zoom, Newt captures idle mounted cards from the open workflow into a transient, spatially indexed color tile layer under the real nodes. Edits, content and size changes invalidate affected cards, and interaction or playback uses the native card. Capture pauses during navigation. Unsupported content or browsers retain live cards. Settings → User Preferences → Cached canvas tiles switches the rendering path immediately. Cache data lives in the window and is excluded from saved workflows.
 - Mouse-wheel zoom keeps Newt's configured increment and smooth transient transform behavior. Trackpad pinch remains native and must not be converted to wheel-step zoom.
 - Media regions keep `object-fit: contain`; resizing a node may add unused space but must never crop or cover the source image/video.
 

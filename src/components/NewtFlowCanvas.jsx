@@ -1,5 +1,8 @@
 import { canvasSnapGrid } from "../canvasGrid.js";
 import React from "react";
+import { DistantMediaContext } from "./CanvasVideo.jsx";
+import { installCanvasCardTiles } from "../canvasCardTiles.js";
+import { useCanvasPreference } from "../useCanvasPreference.js";
 import "./NewtFlowCanvas.css";
 import {
   applyNodeChanges,
@@ -77,6 +80,17 @@ function NewtFlowCanvasInner({
   forwardedRef
 }) {
   const instance = useReactFlow();
+  const [distantMedia, setDistantMedia] = React.useState(viewport.scale <= 0.18);
+  const flowHost = React.useRef(null);
+  const tiles = useCanvasPreference("canvasTiles", "on");
+  const shadows = useCanvasPreference("canvasShadows", "on");
+  React.useEffect(() => {
+    if (distantMedia && tiles === "on") return installCanvasCardTiles(flowHost.current);
+  }, [distantMedia, tiles, shadows]);
+  React.useEffect(() => {
+    // Only settled camera changes reach this prop. Keep a buffer at the boundary.
+    setDistantMedia(previous => viewport.scale <= (previous ? 0.22 : 0.18));
+  }, [viewport.scale]);
   const bypassSnap = useKeyPress("Alt", { preventDefault: false });
   const draggingRef = React.useRef(false);
   React.useEffect(() => installFlowDragReleaseRecovery(window), []);
@@ -353,8 +367,10 @@ function NewtFlowCanvasInner({
     [navigationActive, renderMode, renderNodeRef, warmNodeIds]
   );
   return (
+    <DistantMediaContext.Provider value={distantMedia}>
     <NewtFlowRenderContext.Provider value={renderContextValue}>
       <ReactFlow
+        ref={flowHost}
         nodes={overviewActive ? [] : flowNodes}
         edges={overviewActive ? [] : flowEdges}
         nodeTypes={nodeTypes}
@@ -404,7 +420,7 @@ function NewtFlowCanvasInner({
         onDrop={onDrop}
         connectionLineComponent={NewtConnectionLine}
         connectionRadius={26}
-        className="newt-react-flow"
+        className={distantMedia ? "newt-react-flow distant-media" : "newt-react-flow"}
         proOptions={{ hideAttribution: true }}
       >
         <ViewportPortal>
@@ -433,6 +449,7 @@ function NewtFlowCanvasInner({
         onDoubleClickNode={focusOverviewNode}
       />
     </NewtFlowRenderContext.Provider>
+    </DistantMediaContext.Provider>
   );
 }
 

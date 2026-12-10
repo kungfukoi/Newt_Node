@@ -6,6 +6,7 @@
 import { canvasIsNavigating, canvasNavigationEvent } from "./canvasNavigation.js";
 import { canvasPreference } from "./canvasPreferences.js";
 export const controlsBarHeight = 44;
+export const videoHoverReadyEvent = "newtnode:video-hover-ready";
 
 // Pure helper: the time to show for a mouse position over a video's on-screen rectangle, or null when scrubbing is off.
 export function scrubTime({ rect, x, y, duration, paused, buttons = 0, controlsHeight = controlsBarHeight }) {
@@ -105,6 +106,7 @@ export function installVideoHoverScrub(target = document, { overlay = domOverlay
   }
   // Capture phase: runs before any handler that might stop the event from reaching the document.
   target.addEventListener("pointermove", onMove, { capture: true, passive: true });
+  target.addEventListener(videoHoverReadyEvent, onMove, true);
   target.addEventListener("pointerdown", hide, { capture: true, passive: true });
   target.addEventListener("pointerleave", hide);
   target.addEventListener("play", hide, true);
@@ -112,6 +114,7 @@ export function installVideoHoverScrub(target = document, { overlay = domOverlay
   target.addEventListener(canvasNavigationEvent, onNavigation, true);
   const stop = () => {
     target.removeEventListener("pointermove", onMove, { capture: true });
+    target.removeEventListener(videoHoverReadyEvent, onMove, true);
     target.removeEventListener("pointerdown", hide, { capture: true });
     target.removeEventListener("pointerleave", hide);
     target.removeEventListener("play", hide, true);

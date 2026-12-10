@@ -46,7 +46,8 @@ export function createViewportMotion({
     const changed = next.x !== current.x || next.y !== current.y || next.scale !== current.scale;
     if (changed) { apply(next); shown = { ...get() }; } else shown = { ...current };
     const pending = next.x !== target.x || next.y !== target.y || next.scale !== target.scale; // one more frame snaps the last sliver
-    if (pending || dragging && changed || Math.abs(velocity.x) + Math.abs(velocity.y) > t.minSpeed) ensure();
+    // Continue the current animation clock. ensure() starts a fresh gesture.
+    if (pending || dragging && changed || Math.abs(velocity.x) + Math.abs(velocity.y) > t.minSpeed) handle = raf(tick);
   }
 
   return {

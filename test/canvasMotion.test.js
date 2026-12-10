@@ -31,6 +31,18 @@ test("zoom is clamped to the allowed range", () => {
   assert.ok(Math.abs(r.viewport.scale - 4) < 1e-3);
 });
 
+test("zoom follows elapsed time across slow and fast animation frames", () => {
+  const fast = rig(), slow = rig();
+  for (const r of [fast, slow]) {
+    r.motion.zoomBy({ x: 320, y: 180 }, 0.6);
+    r.frames(1);
+  }
+  fast.frames(6);
+  for (let i = 0; i < 2; i++) { slow.advance(32); slow.frames(1); }
+  assert.ok(Math.abs(fast.viewport.scale - slow.viewport.scale) < 1e-9);
+  assert.ok(Math.abs(fast.viewport.x - slow.viewport.x) < 1e-9);
+});
+
 test("a fast drag release keeps gliding and then settles", () => {
   const r = rig();
   r.motion.begin();

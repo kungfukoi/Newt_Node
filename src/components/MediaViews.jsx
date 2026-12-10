@@ -1,4 +1,5 @@
 import React from "react";
+import { CanvasVideo } from "./CanvasVideo.jsx";
 import { ComparisonVideo } from "./ComparisonVideo.jsx";
 import CropModeControls from "./CropModeControls.jsx";
 import { constrainVideoCrop, dragVideoCrop } from "../videoCrop.js";
@@ -101,7 +102,7 @@ export function MediaPreview({ node, onPreviewOpen }) {
         onDragEnd={endPreviewDrag}
         title="Drag video to the canvas to create another Video node, or add it to Timeline."
       >
-        <video src={displayMediaUrl(node.data.resultUrl)} controls muted loop playsInline preload="metadata" draggable={false} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />
+        <CanvasVideo key={node.data.resultUrl} item={node.data.resultUrl} src={displayMediaUrl(node.data.resultUrl)} controls muted loop playsInline preload="metadata" draggable={false} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />
         <button
           type="button"
           className="video-output-drag-handle"
@@ -1908,7 +1909,7 @@ export function ResultPane({ label, resultUrl, resultItems = [], selectedIndex =
                 alt={activeItem.label || `Generated image ${activeIndex + 1}`}
               />
             )}
-            {activeItem.type === "video" && (videoPreview ? <ComparisonVideo key={activeItem.originResultUrl || activeItem.url} preview={videoPreview} src={displayMediaUrl(videoPreview.url)} onReady={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} /> : <video src={displayMediaUrl(activeItem.url)} controls loop playsInline preload="metadata" draggable={false} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />)}
+            {activeItem.type === "video" && (videoPreview ? <ComparisonVideo key={activeItem.originResultUrl || activeItem.url} preview={videoPreview} src={displayMediaUrl(videoPreview.url)} onReady={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} /> : <CanvasVideo key={activeItem.url} item={activeItem} src={displayMediaUrl(activeItem.url)} controls loop playsInline preload="metadata" draggable={false} onLoadedMetadata={useNewtNodeVideoReady} onError={useNewtNodeVideoFallback} />)}
             {activeItem.type === "video" && (
               <button
                 type="button"

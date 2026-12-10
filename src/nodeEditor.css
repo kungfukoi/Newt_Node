@@ -1743,6 +1743,11 @@
   user-select: none;
 }
 
+/* At distant zoom these small overlays already have translucent fills. */
+.newt-react-flow.distant-media .node-card * {
+  backdrop-filter: none;
+}
+
 .node-width-resize-handle {
   position: absolute; right: -7px; bottom: -7px; z-index: 14;
   display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
@@ -4000,7 +4005,7 @@
 }
 
 .aspect-safe-media-frame img,
-.aspect-safe-media-frame video {
+.aspect-safe-media-frame :is(video, .canvas-video-frame) {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -4013,7 +4018,7 @@
 }
 
 .node-card.custom-node-height .aspect-safe-media-frame img,
-.node-card.custom-node-height .aspect-safe-media-frame video {
+.node-card.custom-node-height .aspect-safe-media-frame :is(video, .canvas-video-frame) {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -4081,7 +4086,7 @@
 }
 
 .media-preview img,
-.media-preview video {
+.media-preview :is(video, .canvas-video-frame) {
   display: block;
   width: 100%;
   max-height: 220px;
@@ -7474,7 +7479,7 @@ video.newtnode-video-fallback {
   display: block;
 }
 
-.node-card.custom-node-height > .preview-node-body > .preview-stage.has-preview > :is(img, video) {
+.node-card.custom-node-height > .preview-node-body > .preview-stage.has-preview > :is(img, video, .canvas-video-frame) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -7487,7 +7492,7 @@ video.newtnode-video-fallback {
 }
 
 .preview-stage img,
-.preview-stage video {
+.preview-stage :is(video, .canvas-video-frame) {
   display: block;
   width: 100%;
   height: auto;
@@ -8235,7 +8240,7 @@ video.newtnode-video-fallback {
 }
 
 .result-item img,
-.result-item video,
+.result-item :is(video, .canvas-video-frame),
 .result-item .model-3d-viewer {
   display: block;
   width: 100%;
@@ -8258,8 +8263,8 @@ video.newtnode-video-fallback {
   font-weight: 700;
 }
 
-.videoModel .result-item video,
-.utility .result-item video {
+.videoModel .result-item :is(video, .canvas-video-frame, img[aria-label="Play video preview"]),
+.utility .result-item :is(video, .canvas-video-frame, img[aria-label="Play video preview"]) {
   max-height: 335px;
 }
 

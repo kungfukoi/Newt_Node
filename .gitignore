@@ -73,3 +73,5 @@ server/data/stylefinder-overrides.json.*.tmp
 server/data/stylefinder-compact-source.json
 server/data/lookbook-*.json.*.tmp
 server/data/custom-looks.json.*.tmp
+
+server/data/ui-state.json.bak
