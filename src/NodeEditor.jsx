@@ -2,7 +2,7 @@ import { importLookbookMoodboardImages } from "./lookbookMoodboard.js";
 import { directorStyleFrameTag, filmDirectorStyleTransferDraftPatch, filmDirectorStyleTransferReferences, filmDirectorStyleTransferOverride, filmDirectorStyleTransferBoardSources } from "./filmDirectorStyleTransfer.js";
 import { approvedFilmDirectorStyleFrameReference, directorStyleFrameModel, directorStyleFrameRequired, filmDirectorStyleFrameImageRequest, filmDirectorStyleFrameSource } from "./filmDirectorStyleFrame.js";
 import { CanvasTabs } from "./components/CanvasTabs.jsx";
-import { assignCanvasOwnership, normalizeProjectCanvases, canvasGraph, createActiveCanvasSelector, canvasActivity, canvasCatalogItems, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
+import { assignCanvasOwnership, canvasGraph, createActiveCanvasSelector, canvasActivity, canvasCatalogItems, replaceCanvasGraph, snapshotCanvases, copyCanvasGraph, transferCanvasNodes, nodeIsWorking, canvasName, defaultCanvasViewport } from "./projectCanvases.js";
 import { vectorOutputSource } from "./outputExport.js";
 import { vectorDefaults, normalizeVectorData } from "./ideogramVector.js";
 const VectorNodeBody = React.lazy(() => import("./components/VectorNodeBody.jsx").then(module => ({ default: module.VectorNodeBody })));
@@ -605,6 +605,7 @@ import {
   cloneNode,
   createNodeId,
   dedupeEdges,
+  remapImportedGraph,
   restoreGraphHistorySnapshot,
   resetCopiedNodeRuntime,
   sameEdgeList,
@@ -7088,7 +7089,26 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
   function duplicateProjectCanvas(id) { if(nodes.some(n=>n.canvasId===id&&nodeIsWorking(n)))throw new Error('Finish this canvas before duplicating it.');const target=createNodeId('canvas');const copied=copyCanvasGraph({nodes,edges,groups},id,target);setNodes(current=>[...current,...copied.nodes]);setEdges(current=>[...current,...copied.edges]);setGroups(current=>[...current,...copied.groups]);setCanvases(current=>[...current,{id:target,name:canvasName(canvases.find(c=>c.id===id).name+' Copy'),viewport:{...defaultCanvasViewport}}]); }
   function deleteProjectCanvas(id) {if(canvases.length===1||nodes.some(n=>n.canvasId===id&&nodeIsWorking(n)))throw new Error('The last canvas or a working canvas cannot be deleted.');if(!window.confirm('Delete this canvas and its nodes? Saved files remain on disk.'))return;if(id===activeCanvasId)switchProjectCanvas(canvases.find(c=>c.id!==id).id);const ids=new Set(nodes.filter(n=>n.canvasId===id).map(n=>n.id));setNodes(current=>current.filter(n=>!ids.has(n.id)));setEdges(current=>current.filter(e=>!ids.has(e.from.nodeId)&&!ids.has(e.to.nodeId)));setGroups(current=>current.filter(g=>g.canvasId!==id));setCanvases(current=>current.filter(c=>c.id!==id));canvasHistoryRef.current.delete(id); }
   function transferProjectSelection(id,copy) {const selected=new Set(selectedNodeIds);const boundary=edges.some(e=>selected.has(e.from.nodeId)!==selected.has(e.to.nodeId));if(!copy&&boundary&&!window.confirm('Moving this selection disconnects wires to nodes left behind. Continue?'))return;const next=transferCanvasNodes({nodes,edges,groups},selectedNodeIds,id,copy);setNodes(next.nodes);setEdges(next.edges);setGroups(next.groups);clearUndoStack();setSelectedNodeIds([]);}
-  function importProjectCanvases(project) {const graph=normalizeProjectCanvases(project.graph);const mapping=new Map(graph.canvases.map(c=>[c.id,createNodeId('canvas')]));const remapped=remapImportedGraph(graph);setNodes(current=>[...current,...remapped.nodes.map(n=>({...n,canvasId:mapping.get(n.canvasId)}))]);setEdges(current=>[...current,...remapped.edges]);setGroups(current=>[...current,...remapped.groups.map(g=>({...g,canvasId:mapping.get(g.canvasId)}))]);setCanvases(current=>[...current,...graph.canvases.map(c=>({...c,id:mapping.get(c.id),name:canvasName((project.name||'Imported')+' / '+c.name)}))]);clearUndoStack();setSaveStatus('Imported workflow as canvases');}
+
+  function importProjectCanvases({ name, graph }) {
+    const tabs = graph.canvases.map(canvas => ({
+      ...canvas,
+      id: createNodeId("canvas"),
+      name: canvasName((name || "Imported") + " / " + canvas.name)
+    }));
+    const bySource = new Map(graph.canvases.map((canvas, i) => [canvas.id, tabs[i]]));
+    const imported = remapImportedGraph(graph, {}, createNodeId("canvas-import"));
+    const reassign = item => ({ ...item, canvasId: bySource.get(item.canvasId).id });
+    const newNodes = imported.nodes.map(reassign);
+    const newGroups = imported.groups.map(reassign);
+    const newEdges = dedupeEdges(imported.edges);
+    setNodes(current => [...current, ...newNodes]);
+    setEdges(current => [...current, ...newEdges]);
+    setGroups(current => [...current, ...newGroups]);
+    setCanvases(current => [...current, ...tabs]);
+    activateProjectCanvas(bySource.get(graph.activeCanvasId) || tabs[0]);
+    setSaveStatus(`Imported ${newNodes.length} nodes into ${tabs.length} new canvas${tabs.length === 1 ? "" : "es"}`);
+  }
 
   function currentGraphHistoryState() {
     return {

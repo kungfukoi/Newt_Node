@@ -776,10 +776,15 @@ export function useWorkflowPersistence({
   }
 
   function importWorkflow(project) {
-    if (importAsCanvases) { importAsCanvases(project); return; }
+    // Normalize legacy node types and ports for both import destinations.
     const graph = normalizeProjectCanvases({ ...project.graph, ...normalizeEditorGraph(project.graph?.nodes || [], project.graph?.edges || [], project.graph?.groups || []) });
     if (!graph.nodes.length) {
       setSaveStatus("That workflow has no nodes to import");
+      return;
+    }
+
+    if (importAsCanvases) {
+      importAsCanvases({ name: project.name, graph });
       return;
     }
 

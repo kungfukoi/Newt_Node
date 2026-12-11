@@ -1,5 +1,54 @@
 import {test,expect} from '@playwright/test';import {openFixture} from './helpers.mjs';
 
+test('Import as Canvases opens legacy 3D workflows and remaps each imported tab independently', async ({ page }) => {
+  const viewport = { x: 15, y: 22, scale: .75 };
+  const source = { id: 'image', x: 25, y: 50, type: 'image', data: { title: 'Source' } };
+  const model = { id: 'model', x: 520, y: 50, type: 'model3d', data: { title: 'Mesh', nodeReferenceBindings: { Source: 'image' } } };
+  const fixture = {
+    nodes: [{ ...source, canvasId: 'main', data: { title: 'Existing' } }], edges: [], groups: [], viewport,
+    canvases: [{ id: 'main', name: 'Existing tab', viewport }], activeCanvasId: 'main'
+  };
+  const graph = {
+    nodes: [source, model], viewport: { x: 121, y: 247, scale: .15 },
+    edges: [{ id: 'wire', from: { nodeId: 'image', port: 'imageOut' }, to: { nodeId: 'model', port: 'imageIn' } }],
+    groups: [{ id: 'group', x: 0, y: 0, width: 900, height: 650, name: 'Rig', nodeIds: ['image', 'model'] }]
+  };
+  const { errors } = await openFixture(page, { fixture, uiState: { nodePaletteCollapsed: false } });
+  const draft = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('seedance-node-editor-draft-v1')));
+  async function importTabs(project, expected) {
+    await page.route('**/api/system/open-workflow-file', route => route.fulfill({ json: project }), { times: 1 });
+    await page.getByRole('toolbar', { name: 'Project controls' }).getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Import as Canvases/ }).click();
+    await expect(page.getByRole('tab', { name: expected, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => {
+      const state = await draft();
+      return state.canvases.find(tab => tab.id === state.activeCanvasId)?.name;
+    }).toBe(expected);
+    return draft();
+  }
+  const first = await importTabs({ name: 'Character', version: 1, graph }, 'Character / Canvas 1');
+  await expect(page.getByRole('button', { name: 'Reset zoom' })).toHaveText('15%');
+  const imported = first.nodes.filter(n => n.canvasId === first.activeCanvasId);
+  const image = imported.find(n => n.type === 'image'), mesh = imported.find(n => n.type === 'model3d');
+  expect(image.id).not.toBe(source.id);
+  expect(mesh.data.nodeReferenceBindings.Source).toBe(image.id);
+  expect(first.edges).toMatchObject([{ from: { nodeId: image.id }, to: { nodeId: mesh.id, port: 'frontImageIn' } }]);
+  expect(first.groups).toMatchObject([{ canvasId: first.activeCanvasId, nodeIds: [image.id, mesh.id] }]);
+  const second = await importTabs({ name: 'More', version: 2, graph: {
+    ...graph, nodes: [{ ...source, canvasId: 'main' }, { ...model, canvasId: 'main' }, { ...source, id: 'extra', canvasId: 'other' }],
+    canvases: [{ id: 'main', name: 'Source', viewport }, { id: 'other', name: 'Second', viewport }],
+    activeCanvasId: 'other'
+  } }, 'More / Second');
+  expect(second.canvases).toHaveLength(4);
+  expect(new Set(second.nodes.map(n => n.id)).size).toBe(6);
+  expect(second.edges).toHaveLength(2);
+  expect(second.nodes.find(n => n.id === 'image').data.title).toBe('Existing');
+  await page.getByRole('tab', { name: 'Existing tab', exact: true }).click();
+  await expect(page.locator('[data-node-card-id="image"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reset zoom' })).toHaveText('75%');
+  expect(errors).toEqual([]);
+});
+
 test('a sleeping tab defers storyboard media and an in-flight build finishes on its own canvas', async ({ page }) => {
   const viewport = { x: 0, y: 0, scale: .7 };
   const frameUrl = '/outputs/e2e/sleeping-frame.png';

@@ -44,6 +44,10 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 
 ## Workflow recipes
 
+### Import a workflow into the current project
+
+Choose **File → Import as Canvases…** and select a NewtNode workflow JSON. Each source canvas gets a separate tab named for the workflow and canvas. Older single-canvas workflows open in one new tab. Switch back to any existing tab to continue editing it. Save the current project to keep the imported tabs.
+
 ### MoGraph and Face Director
 
 For an open-eye **Eyebrow Wave Wink**, Face Director uses the height of each upper eyelid to limit the downward sweep before it draws the control video. The upward lift and timing stay intact. Preview the same motion in **Control** before a paid render.

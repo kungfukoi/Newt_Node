@@ -998,7 +998,7 @@ Saved workflows are long-lived project files. Changes must avoid breaking them.
 - Paste creates fresh node, edge, and group ids, remaps edge endpoints and group membership, and remaps `data.nodeReferenceBindings` for referenced nodes included in the copied selection. Never retain source-workflow ids in the pasted graph.
 - Preserve relative node spacing and internal connections. Anchor the copied selection's top-left at the current canvas pointer; use the legacy fixed offset only when no pointer position is available.
 - Cross-workflow paste copies graph data, not hidden machine state. Managed local media URLs may remain valid on the same installation, but browser object URLs, running flags, and stale runtime-only fields must not become durable dependencies.
-- Import follows the same id and binding-remap rules as paste, then deduplicates and places the imported graph in a clear canvas region. Open replaces the graph and therefore preserves valid saved ids instead of remapping them.
+- Import as Canvases normalizes legacy workflows, remaps graph IDs and bindings, and adds new tabs with their saved views. Activate the imported workflow’s active tab and retain the previous tabs and their undo histories. Open replaces the graph and preserves valid saved IDs.
 
 ## Workflow Package Standards
 
