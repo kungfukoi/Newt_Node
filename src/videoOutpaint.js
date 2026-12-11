@@ -4,7 +4,7 @@ import { outpaintFrameOneRule, fullFrameScene } from "./outpaintFrameOne.js";
 import { normalizeOutpaintReferenceRoles, outpaintRoleInstructions } from "./outpaintReferences.js";
 import { ltxVfxModels } from "./ltxVfx.js";
 export const videoOutpaintModelName = "Video Outpaint";
-export const videoOutpaintRatios = ["9:16", "16:9", "1:1"];
+export const videoOutpaintRatios = ["9:16", "2:3", "3:4", "4:5", "1:1", "5:4", "4:3", "3:2", "16:9", "21:9"];
 export const ltxReframeOutpaintModel = "ltx-reframe";
 export const videoOutpaintModels = [["seedance-2.5", "Seedance Edit"], ["wan-vace", "Wan VACE 14B"], [ltxReframeOutpaintModel, ltxVfxModels.reframe.displayName]];
 export function isLtxReframeOutpaint(utilityModel, settings) {
@@ -46,15 +46,25 @@ export function videoOutpaintFingerprint(sourceUrl, settings, canvasVideoUrl = "
   const normalized = normalizeVideoOutpaintSettings(settings);
   return JSON.stringify([normalized.model === "seedance-2.5" ? "outpaint-canvas-v18-mp4-color" : "outpaint-canvas-v15-mp4-color", sourceUrl, normalized, canvasVideoUrl]);
 }
+function outpaintDimensions(aspectRatio, size) {
+  const short = size === "480p" ? 480 : size === "720p" ? 720 : 1080;
+  const long = size === "480p" ? 854 : size === "720p" ? 1280 : 1920;
+  // Keep ultrawide inside the same long-edge limit with even, exact 7:3 dimensions.
+  if (aspectRatio === "21:9") {
+    const unit = 2 * Math.floor(long / 14);
+    return [7 * unit, 3 * unit];
+  }
+  const [w, h] = aspectRatio.split(":").map(Number);
+  const scale = short / Math.min(w, h);
+  return [w, h].map(side => 2 * Math.round(side * scale / 2));
+}
+
 export function planVideoOutpaint(metadata, options = {}, timing = {}) {
   const settings = normalizeVideoOutpaintSettings(options);
   if (settings.model === ltxReframeOutpaintModel) throw new Error("LTX-2.5 Reframe uses the connected source video directly.");
-  const canvases = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [720, 720] };
   const seedance = settings.model === "seedance-2.5";
-  const long = settings.outputSize === "480p" ? 854 : settings.outputSize === "720p" ? 1280 : 1920;
-  const short = settings.outputSize === "480p" ? 480 : settings.outputSize === "720p" ? 720 : 1080;
-  const [outputWidth, outputHeight] = settings.aspectRatio === "9:16" ? [short, long] : settings.aspectRatio === "16:9" ? [long, short] : [short, short];
-  const [width, height] = seedance ? [outputWidth, outputHeight] : canvases[settings.aspectRatio];
+  const [outputWidth, outputHeight] = outpaintDimensions(settings.aspectRatio, settings.outputSize);
+  const [width, height] = seedance ? [outputWidth, outputHeight] : outpaintDimensions(settings.aspectRatio, "720p");
   const sw = Number(metadata.width), sh = Number(metadata.height);
   if (!(sw > 0 && sh > 0)) throw new Error("Could not read source video dimensions.");
   const scale = Math.min(width / sw, height / sh);

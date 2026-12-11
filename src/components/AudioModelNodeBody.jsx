@@ -1,3 +1,4 @@
+import { speakerKey, matchSpeakerVoice } from "../audioSpeakers.js";
 import { DirectorDialogueControls } from "./DirectorDialogueControls.jsx";
 import { GenerationProgress } from "./GenerationProgress.jsx";
 import React from "react";
@@ -8,7 +9,7 @@ import { isLocalDraggableMediaUrl, outputItemFromDataTransfer } from "../mediaAs
 import { NodeRow, OutputPortRow, PortHandle } from "./NodePorts.jsx";
 import { ResultPane } from "./MediaViews.jsx";
 
-export function AudioModelNodeBody({ node, config, incoming = {}, prompt, promptConnected, sourceAudio, audioConnected, onUpdate, onRun, onUpload, onPreviewOpen, showApiCosts = false, generationScope = "", ...ports }) {
+export function AudioModelNodeBody({ node, config, incoming = {}, speechInputs = [], prompt, promptConnected, sourceAudio, audioConnected, onUpdate, onRun, onUpload, onPreviewOpen, showApiCosts = false, generationScope = "", ...ports }) {
   const d = normalizeAudioModelData(node.data);
   const [catalog, setCatalog] = React.useState(null);
   const [voiceError, setVoiceError] = React.useState("");
@@ -19,6 +20,8 @@ export function AudioModelNodeBody({ node, config, incoming = {}, prompt, prompt
   latest.current = { node, onUpdate };
   const busy = ["running", "uploading"].includes(d.status);
   const voiceMode = ["tts", "sts"].includes(d.audioMode);
+  const namedSpeech = ["tts", "dialogue"].includes(d.audioMode) && speechInputs.some(input => input.name);
+  const speakerNames = [...new Map(speechInputs.filter(input => input.name).map(input => [speakerKey(input.name), input.name])).values()];
   const open = d.settingsOpen !== false;
   const audioUrl = audioConnected ? sourceAudio?.url || "" : d.sourceAudioUrl;
   const voice = catalog?.voices?.find((item) => item.id === d.voiceId);
@@ -70,7 +73,7 @@ export function AudioModelNodeBody({ node, config, incoming = {}, prompt, prompt
     <GenerationProgress scope={generationScope} nodeId={node.id} nodeStatus={d.status} />
     <OutputPortRow node={node} port={config.output[0]} label="Audio output" {...ports} />
     {!open && <div className="model-input-port-stack" aria-label="Audio model inputs">{inputPorts.map((port) => <PortHandle key={port.id} node={node} port={port} side="input" {...ports} />)}</div>}
-    <button className="run-node-button" onClick={() => onRun(node)} disabled={busy || Boolean(voiceUnavailable) || (voiceMode && !d.voiceId)} title={quote.pricingBasis}>
+    <button className="run-node-button" onClick={() => onRun(node)} disabled={busy || (voiceUnavailable && !namedSpeech) || (voiceMode && !d.voiceId && !namedSpeech)} title={quote.pricingBasis}>
       {busy ? d.status === "uploading" ? "Uploading..." : `Running ${d.batchCount} gen${d.batchCount === "1" ? "" : "s"}...` : showApiCosts ? audioRunLabel(quote) : "Run Audio"}
     </button>
     <details className="model-settings-drawer" open={open} onToggle={(event) => { if (event.currentTarget.open !== open) patch({ settingsOpen: event.currentTarget.open }); }}>
@@ -100,9 +103,27 @@ export function AudioModelNodeBody({ node, config, incoming = {}, prompt, prompt
         </div>
       </NodeRow>}
       {d.audioMode === "sts" && audioUrl && <audio key={audioUrl} className="audio-source-player" src={audioUrl} controls preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.target.duration) ? event.target.duration : null)} />}
+      {namedSpeech && speakerNames.map(name => {
+        const key = speakerKey(name);
+        const voices = catalog?.voices || [];
+        const matches = matchSpeakerVoice(name, voices);
+        return <NodeRow key={key} label={name}><select aria-label={"Voice for " + name} disabled={busy}
+          value={d.speakerVoices?.[key] || ""} onChange={event => {
+            const next = { ...d.speakerVoices };
+            if (event.target.value) next[key] = event.target.value;
+            else delete next[key];
+            patch({ speakerVoices: next });
+          }}>
+          <option value="">{matches.length === 1 ? "Auto · " + matches[0].name : matches.length > 1 ? "Choose between matching voices" : "Choose voice"}</option>
+          {voices.map(v => <option key={v.id} value={v.id}>{v.name} · {v.group}</option>)}
+        </select></NodeRow>;
+      })}
       {d.audioMode === "dialogue" && <>
-        <NodeRow label="Character" node={node} inputPort={open ? inputPorts[2] : null} {...ports}><span>{(incoming.characterIn || []).map(({ source }) => `${source.data.characterName || source.data.title} � ${source.data.characterElevenLabsVoiceName || "Choose voice in Character"}`).join(", ") || "Optional: sets speaker name and voice"}</span></NodeRow>
-        <DirectorDialogueControls node={node} incoming={incoming} manual voices={catalog?.voices || []} disabled={busy} onChange={(rows, revision) => patch({ directorDialogue: rows, ...(revision ? { directorDialogueAudioVersion: revision } : {}) })} />
+        <NodeRow label="Text lines" node={node} inputPort={open ? inputPorts[0] : null} {...ports}>
+          {speechInputs.length ? <ol>{speechInputs.map((s, i) => <li key={i}>{s.name || "Text " + (i + 1)} · {s.text}</li>)}</ol> : <span>Connect named Text nodes for dialogue in wire order</span>}
+        </NodeRow>
+        <NodeRow label="Character" node={node} inputPort={open ? inputPorts[2] : null} {...ports}><span>{(incoming.characterIn || []).map(({ source }) => `${source.data.characterName || source.data.title} · ${source.data.characterElevenLabsVoiceName || "Choose voice in Character"}`).join(", ") || "Optional: sets speaker name and voice"}</span></NodeRow>
+        {!speechInputs.length && <DirectorDialogueControls node={node} incoming={incoming} manual voices={catalog?.voices || []} disabled={busy} onChange={(rows, revision) => patch({ directorDialogue: rows, ...(revision ? { directorDialogueAudioVersion: revision } : {}) })} />}
         {voiceError && <small role="alert">{voiceError}</small>}
       </>}
       {d.audioMode !== "dialogue" && <NodeRow label="Model"><select aria-label="Audio model" disabled={busy} value={model} onChange={(event) => patch({ [d.audioMode === "sts" ? "stsModel" : d.audioMode === "music" ? "musicModel" : "ttsModel"]: event.target.value })}>{audioModels[d.audioMode].map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></NodeRow>}

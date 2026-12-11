@@ -38,6 +38,13 @@ test("MoGraph opens Face Director, applies depth and audio curves and keeps resu
   await expect(editor.locator("#depthState")).toContainText("Connected map");
   await expect(editor.locator("#monitor option")).toHaveCount(3);
   await expect(editor.locator("#outputAudio")).toHaveValue("");
+  await expect(editor.locator("#outputResolution")).toHaveValue("640 px");
+  expect(await editor.locator("#outputResolution option").allTextContents()).toEqual(["4K","1080p","720p","480p","640 px"]);
+  await editor.locator("#outputRatio").selectOption("9:16");
+  await editor.locator("#outputResolution").selectOption("720p");
+  await expect(editor.locator("#outputDimensions")).toHaveText("720 × 1280 · 24 fps");
+  const preview = await editor.locator("#screen").boundingBox();
+  expect(preview.width / preview.height).toBeCloseTo(9/16, 2);
   await editor.locator("#outputAudio").selectOption("audioIn:audio:audioOut");
   await expect(editor.locator("#monitor")).toHaveValue("audioIn:audio:audioOut");
   await editor.locator("#monitor").selectOption("audio2In:snare:audioOut");
@@ -71,6 +78,10 @@ test("MoGraph opens Face Director, applies depth and audio curves and keeps resu
   await expect(page.locator('[data-node-card-id="preview"]')).toContainText("motion.mp4");
   await card.locator(".mograph-open").click();
   await expect(editor.locator("#outputAudio")).toHaveValue("audioIn:audio:audioOut");
+  await expect(editor.locator("#outputRatio")).toHaveValue("9:16");
+  await expect(editor.locator("#outputResolution")).toHaveValue("720p");
+  expect(forms[0]).toContain('name="ratio"\r\n\r\n9:16');
+  expect(forms[0]).toContain('name="resolution"\r\n\r\n720p');
   await expect(editor.locator("#invertDepth")).toBeChecked();
   await expect(editor.locator("#length")).toHaveValue("73");
   await expect(editor.locator("#monitor")).toHaveValue("audio2In:snare:audioOut");
@@ -86,11 +97,11 @@ test("MoGraph opens Face Director, applies depth and audio curves and keeps resu
   await expect(editor.locator("#comparison")).toHaveAttribute("src", "/outputs/e2e/motion.mp4");
   await editor.locator(".close").click();
   await editor.locator("#cancel").click();
-  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: .2 } }));
+  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: 1.25 } }));
   await card.locator('[aria-label="MoGraph output"]').selectOption("fal");
   let dialogs = 0;
   page.on("dialog", async dialog => { dialogs++; await dialog.dismiss(); });
-  await expect(card.locator(".run-node-button")).toContainText("$0.200");
+  await expect(card.locator(".run-node-button")).toContainText("$1.250");
   expect(forms[0]).toContain('name="soundtrackName"\r\n\r\nKick');
   expect(forms[0].match(/name="soundtrackUrl"/g)).toHaveLength(1);
   await card.locator(".mograph-audio-copy").click();
@@ -154,12 +165,12 @@ test("Face Director sends an open-eye brow wave and saves the Keep open override
     Brows: [], BrowL: [], BrowR: [], Mouth: [], Head: [],
     fx: [{ motion: "eyebrow_wave_wink", secondary: 0, bpm: 144, beats: 2 }, { motion: "rodent_chew_circle" }]
   };
-  const data = { title: "MoGraph", moGraphMode: "fal", moGraphSample: true,
+  const data = { title: "MoGraph", moGraphMode: "Control", moGraphSample: true,
     moGraphTake: { n: 121, t: 0, selection: "Eyes", bank: [], tracks } };
   const fixture = { nodes: [{ id: "mo", type: "mograph", x: 80, y: 25, data }],
     edges: [], groups: [], viewport: { x: 10, y: 10, scale: .85 } };
   const { errors } = await openFixture(page, { fixture });
-  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: .2 } }));
+  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: 1.25 } }));
   const modes = [];
   await page.route("**/mograph/open-eyes.mjs", route => route.fulfill({
     contentType: "text/javascript", body: "export async function openEyes() { return { n: 121, frames: new Blob(['test']) }; }"
@@ -182,6 +193,7 @@ test("Face Director sends an open-eye brow wave and saves the Keep open override
   });
   const card = page.locator(".mograph-body");
   const editor = page.frameLocator(".mograph-modal iframe");
+  await card.getByLabel("MoGraph output").selectOption("fal");
   await card.locator(".run-node-button").click();
   await expect.poll(() => prompt).toContain("stay naturally open");
   expect(prompt).toContain("eyebrows");
@@ -202,7 +214,7 @@ test("Face Director sends an open-eye brow wave and saves the Keep open override
   await expect(editor.locator("#blinkMode")).toHaveValue("open");
   await expect(editor.locator("#blinkR")).toBeDisabled();
   await editor.locator("#cancel").click();
-  await card.locator(".mograph-eye-copy").click();
-  await expect.poll(() => modes).toEqual(["fal", "OpenEyes", "OpenEyes"]);
+  await expect(card.getByRole("button", { name: "Open eyes · Local" })).toHaveCount(0);
+  expect(modes).toEqual(["fal", "OpenEyes"]);
   expect(errors).toEqual([]);
 });

@@ -1,7 +1,6 @@
 import { existingResultItemsForNode, resultPreviewIndex } from "./mediaResults.js";
 
-// Read existing downstream results only; feedback must never schedule graph work.
-export function textAgentGenerationContext(nodeId, nodes = [], edges = []) {
+function downstreamNodes(nodeId, nodes, edges) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const outgoing = new Map();
   for (const edge of edges) {
@@ -11,9 +10,7 @@ export function textAgentGenerationContext(nodeId, nodes = [], edges = []) {
   }
   const seen = new Set([nodeId]);
   const queue = [...(outgoing.get(nodeId) || [])];
-  const context = { textInputs: [], imageInputs: [], videoInputs: [] };
-  const mediaUrls = new Set();
-  let count = 0;
+  const found = [];
   for (let index = 0; index < queue.length; index += 1) {
     const id = queue[index];
     if (seen.has(id)) continue;
@@ -21,10 +18,34 @@ export function textAgentGenerationContext(nodeId, nodes = [], edges = []) {
     queue.push(...(outgoing.get(id) || []));
     const node = byId.get(id);
     if (!node || ["preview", "output", "batch"].includes(node.type)) continue;
+    found.push(node);
+  }
+  return found;
+}
+
+export function textAgentImageTakes(nodeId, nodes, edges) {
+  return downstreamNodes(nodeId, nodes, edges).filter(node => node.type === "imageModel").flatMap(node =>
+    existingResultItemsForNode(node, "image").filter(item => item.type === "image").map((item, i) => ({
+      url: item.url, prompt: item.prompt || "", label: `${node.data.title || "Image Model"} · Take ${i + 1}`
+    }))
+  );
+}
+
+export function textAgentGenerationContext(nodeId, nodes = [], edges = [], reviewTake = null) {
+  const context = { textInputs: [], imageInputs: [], videoInputs: [] };
+  if (reviewTake) {
+    context.imageInputs.push({ type: "image", url: reviewTake.url, label: reviewTake.label });
+    context.textInputs.push({ label: reviewTake.label, text: "Image selected for revision. Original generation prompt: " + (reviewTake.prompt || "(unavailable)") });
+    return context;
+  }
+  const mediaUrls = new Set();
+  let count = 0;
+  for (const node of downstreamNodes(nodeId, nodes, edges)) {
+    const id = node.id;
     const data = node.data || {};
     const defaultType = node.type === "videoModel" ? "video" : data.resultType || (node.type === "imageModel" ? "image" : undefined);
     const items = existingResultItemsForNode(node, defaultType);
-    const result = node.type === "videoModel"
+    const result = node.type === "videoModel" || (node.type === "imageModel" && Number.isInteger(data.selectedResultIndex))
       ? items[resultPreviewIndex(items, data.selectedResultIndex)]
       : items.at(-1);
     const type = result?.type || data.resultType || defaultType;

@@ -1,3 +1,4 @@
+import { resolveAudioSpeakers } from "../audioSpeakers.js";
 import { directorDialoguePackage, validateDirectorDialogue } from "../characterDialogue.js";
 import { runTrackedGeneration } from "../generationProgressStore.js";
 import { remoteVideoScope } from "../remoteVideoJobs.js";
@@ -5,7 +6,18 @@ import { workflowContextPayload } from "../workflowContext.js";
 import { audioModelApi } from "../api/newtApi.js";
 import { audioModelDefaults, buildAudioRequest, normalizeAudioModelData } from "../audioModel.js";
 
-export async function runAudioModelGeneration({ node, prompt, sourceAudioUrl, workflowContext, index = 0, generationGroupId, batchTotal = 1, incoming = {} }) {
+export async function runAudioModelGeneration({ node, prompt, sourceAudioUrl, workflowContext, index = 0, generationGroupId, batchTotal = 1, incoming = {}, speechInputs = [] }) {
+  const useSpeakers = speechInputs.length > 0 && (node.data.audioMode === "dialogue" || (node.data.audioMode === "tts" && speechInputs.some(input => input.name)));
+  if (useSpeakers) {
+    const { voices } = await audioModelApi.voices(false);
+    const resolved = resolveAudioSpeakers({ ...node.data, speechInputs }, voices);
+    const lines = resolved.speakers.map((speaker, i) => ({
+      id: "text-line-" + (i + 1), speakerName: speaker.name || "Speaker " + (i + 1),
+      voiceId: speaker.voice.id, voiceName: speaker.voice.name, text: speaker.text, pauseAfter: .3
+    }));
+    node = { ...node, data: { ...resolved.data, directorDialogue: lines } };
+    prompt = resolved.data.prompt;
+  }
   if (node.data.audioMode === "dialogue") {
     const characterDialogue = directorDialoguePackage(node.data, incoming.characterIn || [], node.id);
     validateDirectorDialogue(characterDialogue, { audioOnly: true });

@@ -37,6 +37,9 @@ export function normalizeTextAgentMessages(messages = [], limit = textAgentHisto
       const text = String(message?.text ?? message?.content ?? "").trim();
       if (!role || !text) return null;
       return {
+        ...(typeof message.reviewTake?.url === "string" ? { reviewTake: {
+          url: message.reviewTake.url, label: String(message.reviewTake.label || ""), prompt: String(message.reviewTake.prompt || "")
+        } } : {}),
         id: String(message?.id || `agent-message-${index}`),
         role,
         text,

@@ -4,7 +4,7 @@ import { outpaintRatio } from "../videoOutpaintFrame.js";
 import React from "react";
 import { OutpaintQcStatus } from "./OutpaintQcStatus.jsx";
 import { displayMediaUrl } from "../mediaAssets.js";
-import { NodeRow } from "./NodePorts.jsx";
+import { NodeRow, PortHandle } from "./NodePorts.jsx";
 import { VideoOutpaintPromptControls } from "./VideoOutpaintPromptControls.jsx";
 import { outpaintReferenceRoles } from "../outpaintReferences.js";
 import { outpaintCanRefinish, outpaintNeedsFinishing, outpaintOutputError } from "../outpaintQuality.js";
@@ -26,6 +26,7 @@ export function VideoOutpaintControls({ node, sourceVideoUrl, canvasVideoUrl = "
   const selected = (node.data.resultItems || []).at(node.data.selectedResultIndex || 0);
   const details = selected?.videoOutpaint;
   const [busy, setBusy] = React.useState(false);
+  const [imageInputsOpen, setImageInputsOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   React.useEffect(() => setEditing(false), [sourceVideoUrl, canvasVideoUrl]);
   const [notice, setNotice] = React.useState("");
@@ -83,17 +84,25 @@ export function VideoOutpaintControls({ node, sourceVideoUrl, canvasVideoUrl = "
       {!seedance && <a className="utility-mini-note" href={prepared.maskVideoUrl} target="_blank" rel="noreferrer">View expansion mask</a>}
     </>}
     {prepared?.plan.needsOutpaint !== false && <VideoOutpaintPromptControls node={{ ...node, data: { ...node.data, wanVaceAspectRatio: prepared?.plan.settings.aspectRatio || settings.aspectRatio } }} sourceVideoUrl={(seedance && ["gray", "green"].includes(prepared?.plan.generationPaddingColor) ? prepared.generationVideoUrl : prepared?.videoUrl) || ""} maskVideoUrl={prepared?.maskVideoUrl || ""} maskImageUrl={prepared?.maskImageUrl || ""} preparedPlan={prepared ? { ...prepared.plan, settings: { ...activeSettings, referenceRoles } } : undefined} referenceImageUrls={referenceImageUrls} promptConnected={promptConnected} running={running || busy || Boolean(preparationError)} onUpdate={onUpdate} onAnalyze={onAnalyze} />}
-    {referenceSlots.map(slot => <React.Fragment key={slot.id}>
-      <NodeRow label={`Image ${slot.index + 1}`} inputPort={settingsOpen ? referenceImagePorts.find(port => port.id === slot.id) : null} node={node} {...portProps}>
-        <input aria-label={`Outpaint image ${slot.index + 1} name`} value={slot.name} readOnly title={slot.name} />
-      </NodeRow>
-      <NodeRow label="Role">
-        <select aria-label={`Outpaint image ${slot.index + 1} role`} value={slot.role} disabled={running || busy} onChange={event => { const roles = [...referenceSlots.map(item => item.role), ...settings.referenceRoles.slice(referenceSlots.length)]; roles[slot.index] = event.target.value; change({ referenceRoles: roles }); }}>
-          {outpaintReferenceRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <span className="utility-mini-note">{slot.urls.length ? "Connected" : "Optional"}</span>
-      </NodeRow>
-    </React.Fragment>)}
+    <div className="outpaint-image-inputs">
+      {!imageInputsOpen && settingsOpen && <div className="node-row-label" role="group" aria-label="Image input ports">
+        {referenceImagePorts.map(port => <PortHandle key={port.id} node={node} port={port} side="input" {...portProps} />)}
+      </div>}
+      <details className="outpaint-advanced nodrag nowheel" onToggle={event => setImageInputsOpen(event.currentTarget.open)}>
+        <summary>Image Inputs</summary>
+        {imageInputsOpen && referenceSlots.map(slot => <React.Fragment key={slot.id}>
+          <NodeRow label={`Image ${slot.index + 1}`} inputPort={settingsOpen ? referenceImagePorts.find(port => port.id === slot.id) : null} node={node} {...portProps}>
+            <input aria-label={`Outpaint image ${slot.index + 1} name`} value={slot.name} readOnly title={slot.name} />
+          </NodeRow>
+          <NodeRow label="Role">
+            <select aria-label={`Outpaint image ${slot.index + 1} role`} value={slot.role} disabled={running || busy} onChange={event => { const roles = [...referenceSlots.map(item => item.role), ...settings.referenceRoles.slice(referenceSlots.length)]; roles[slot.index] = event.target.value; change({ referenceRoles: roles }); }}>
+              {outpaintReferenceRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <span className="utility-mini-note">{slot.urls.length ? "Connected" : "Optional"}</span>
+          </NodeRow>
+        </React.Fragment>)}
+      </details>
+    </div>
     <details className="outpaint-advanced nodrag nowheel">
       <summary>Advanced</summary>
     {seedance && <>

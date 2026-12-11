@@ -1,8 +1,10 @@
+import {outputFormat, outputResolutions, outputRatios} from "./output-format.mjs";
 import {readTake,prepareFace,decodeTracks} from './runtime.mjs';
 import {depthShape,defaults} from './shaper.mjs';
 import {editCurve} from './curve-editor.mjs';
 import {targets,bindAudio,trackOptions,trackLabel,usesAudio} from './routing.mjs';
 import {editRoutes} from './route-editor.mjs';
+let format=outputFormat();
 let depth,curve,sounds=[],loadingAudio=false;
 import {groups,names,neutral,clamp,key,pose,sample,demo,draw,deform} from './rig.mjs';
 import {template,protectLids} from './motion.mjs';
@@ -46,7 +48,7 @@ async function loadFace(url,label,device=nameDevice){
 }
 function resize(){
  if(!face)return;
- const w=Math.max(10,view.clientWidth-16),h=Math.max(10,view.clientHeight),box=fit(mode==='Brows'?{width:1.8,height:1}:face.img,w,h);
+ const w=Math.max(10,view.clientWidth-16),h=Math.max(10,view.clientHeight),box=fit(mode==='Brows'?{width:1.8,height:1}:format,w,h);
  const ratio=Math.min(2,window.devicePixelRatio,1200/Math.max(box.w,box.h));
  screen.width=Math.round(box.w*ratio);screen.height=Math.round(box.h*ratio);
  screen.style.width=box.w+'px';screen.style.height=box.h+'px';paint();
@@ -56,7 +58,7 @@ let handles=[],sculpt;
 function paint(){
  if(!face)return;
  const p=pose(tracks,t);
- if(mode!=='Brows')return draw(ctx,face.base,p,mode,mesh,face.img);
+ if(mode!=='Brows')return draw(ctx,face.base,p,mode,mesh,face.img,fit(face.img,screen.width,screen.height));
  const {width:W,height:H}=screen,base=face.base;
  const mid=k=>(base[33][k]+base[263][k])/2,iod=Math.hypot(...[0,1].map(k=>(base[263][k]+base[362][k]-base[33][k]-base[133][k])/2));
  const w=W/(2.65*Math.max(iod,.001)),x=W/2-mid(0)*w,y=H*.62-mid(1)*w;
@@ -390,12 +392,24 @@ $('#curve').onclick=()=>editCurve({pop,tracks,n,sounds,curve:{track:sound?.id,..
  record();curve=opts;selection=g;tracks[g]=keys;
  dialog.close();refresh();toast('Curve applied to '+groups[g][opts.target][0]+'. Undo to restore keys.');
 }});
-window.initializeMoGraph=async ({take,portrait,depth:map,audioTracks=[],outputAudio="",results,selectedResult,onClose})=>{
+window.initializeMoGraph=async ({take,portrait,format:initialFormat,depth:map,audioTracks=[],outputAudio="",results,selectedResult,onClose})=>{
  $('#cancel').onclick=()=>onClose();
+ const ratioSelect=$('#outputRatio'),resolutionSelect=$('#outputResolution');
+ format=outputFormat(initialFormat);
+ ratioSelect.replaceChildren(...outputRatios.map(value=>new Option(value,value)));
+ resolutionSelect.replaceChildren(...outputResolutions.map(value=>new Option(value,value)));
+ ratioSelect.value=format.ratio;resolutionSelect.value=format.resolution;
+ function updateFormat(){
+   format=outputFormat({ratio:ratioSelect.value,resolution:resolutionSelect.value});
+   $('#outputDimensions').textContent=format.width+' × '+format.height+' · 24 fps';
+   resize();
+ }
+ ratioSelect.onchange=resolutionSelect.onchange=updateFormat;
+ updateFormat();
  $('#apply').onclick=()=>{
    if(busy||!face)return;
    const state=snapshot();state.monitor=sounds.length?sound?.id||'mute':undefined;
-   onClose({...state,device:nameDevice,amount:Number($('#relief').value),invert:$('#invertDepth').checked,curve},sounds.length?$('#outputAudio').value:outputAudio);
+   onClose({...state,device:nameDevice,amount:Number($('#relief').value),invert:$('#invertDepth').checked,curve},sounds.length?$('#outputAudio').value:outputAudio,{ratio:format.ratio,resolution:format.resolution});
  };
  $('#results').textContent='Results ('+results.length+')';
  $('#results').onclick=()=>{

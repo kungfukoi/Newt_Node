@@ -26,3 +26,6 @@
 .outpaint-canvas-fields input { min-width: 0; width: 100%; box-sizing: border-box; }
 .outpaint-canvas-actions { justify-content: flex-end; margin-top: 18px; }
 @media (max-width: 650px) { .outpaint-canvas-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.outpaint-image-inputs { display: flex; align-items: baseline; gap: 8px; }
+.outpaint-image-inputs > details { flex: 1; min-width: 0; }

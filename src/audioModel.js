@@ -65,7 +65,7 @@ export function audioModelId(data) {
 }
 
 export function audioInputEnabled(mode, port) {
-  return port === "characterIn" ? mode === "dialogue" : port === "audioIn" ? mode === "sts" : mode !== "sts" && mode !== "dialogue";
+  return port === "characterIn" ? mode === "dialogue" : port === "audioIn" ? mode === "sts" : mode !== "sts";
 }
 
 export function buildAudioRequest(data, { prompt = data.prompt, sourceAudioUrl = data.sourceAudioUrl } = {}) {

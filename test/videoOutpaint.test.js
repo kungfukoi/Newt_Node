@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planVideoOutpaint, normalizeVideoOutpaintSettings, videoOutpaintFingerprint } from "../src/videoOutpaint.js";
+import { planVideoOutpaint, normalizeVideoOutpaintSettings, videoOutpaintFingerprint, videoOutpaintRatios } from "../src/videoOutpaint.js";
+import { suppliedCanvasRatio } from "../server/outpaint-supplied-canvas.js";
 import { createVideoOutpaintService } from "../server/video-outpaint.js";
 import { buildUtilityVideoRequest, normalizeUtilityVideoGenerationResult } from "../src/nodeRunners/videoModels.js";
 import { utilityVideoModelOptions } from "../src/modelOptions.js";
@@ -11,6 +12,30 @@ test("square source keeps its full composition centered in the tested 9:16 canva
   assert.equal(plan.frames, 81); assert.equal(plan.duration, 3.375);
   assert.deepEqual([plan.outputWidth, plan.outputHeight], [1080, 1920]);
 });
+test("4:5 centers the full source and keeps Wan preparation separate from delivery", () => {
+  const source = { width: 1080, height: 1080, duration: 4 };
+  const wan = planVideoOutpaint(source, { model: "wan-vace", aspectRatio: "4:5" });
+  assert.deepEqual([wan.width, wan.height, wan.left, wan.top], [720, 900, 0, 90]);
+  assert.deepEqual([wan.outputWidth, wan.outputHeight], [1080, 1350]);
+  const seedance = planVideoOutpaint(source, { model: "seedance-2.5", aspectRatio: "4:5" });
+  assert.deepEqual([seedance.width, seedance.height, seedance.sourceWidth, seedance.sourceHeight], [1080, 1350, 1080, 1080]);
+  assert.equal(planVideoOutpaint({ ...source, height: 1350 }, { aspectRatio: "4:5" }).needsOutpaint, false);
+});
+
+test("every target ratio survives sizing and supplied canvas detection", () => {
+  for (const aspectRatio of videoOutpaintRatios) {
+    const [w, h] = aspectRatio.split(":").map(Number);
+    for (const seedanceResolution of ["480p", "720p", "1080p"]) {
+      const plan = planVideoOutpaint({ width: 640, height: 360, duration: 4 }, { model: "seedance-2.5", aspectRatio, seedanceResolution });
+      assert.equal(plan.settings.aspectRatio, aspectRatio);
+      assert.equal(plan.width % 2 + plan.height % 2, 0);
+      assert.ok(Math.abs(plan.width / plan.height - w / h) < 0.002);
+      assert.equal(suppliedCanvasRatio(plan), aspectRatio);
+    }
+  }
+  assert.equal(normalizeVideoOutpaintSettings({ aspectRatio: "invalid" }).aspectRatio, "9:16");
+});
+
 test("landscape footage is fitted without a crop and short sources loop at normal speed", () => {
   const plan = planVideoOutpaint({ width: 1920, height: 1080, fps: 24, duration: 5 });
   assert.equal(plan.sourceWidth, 720); assert.equal(plan.sourceHeight, 404);

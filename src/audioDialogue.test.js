@@ -15,9 +15,9 @@ test("audio dialogue resolves connected Character name and voice without locked 
   assert.equal(resolved.tag, "Bob"); assert.equal(resolved.voiceId, "voiceB");
   assert.throws(() => validateDirectorDialogue(dialogue), /Character sheet/);
 });
-test("dialogue mode survives reload and only enables Character input", () => {
+test("dialogue mode survives reload and enables Character and Text inputs", () => {
   assert.equal(normalizeAudioModelData({ audioMode: "dialogue" }).audioMode, "dialogue");
   assert.equal(audioInputEnabled("dialogue", "characterIn"), true);
   assert.equal(audioInputEnabled("dialogue", "audioIn"), false);
-  assert.equal(audioInputEnabled("dialogue", "promptIn"), false);
+  assert.equal(audioInputEnabled("dialogue", "promptIn"), true);
 });

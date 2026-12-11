@@ -155,8 +155,9 @@ export function TextModelNodeBody({ node, config, outputPort, incoming, onUpdate
   );
 }
 
-export function TextAgentNodeBody({ node, config, outputPort, incoming, onUpdate, onRun, running, onConnectStart, onDisconnectInput, connectedPortKeys, generationScope }) {
+export function TextAgentNodeBody({ node, reviewTakes = [], config, outputPort, incoming, onUpdate, onRun, running, onConnectStart, onDisconnectInput, connectedPortKeys, generationScope }) {
   const split = textAgentSplitRatio(node.data);
+  const reviewTake = reviewTakes.find(take => take.url === node.data.agentReviewUrl);
   const draft = String(node.data.agentDraft || "");
   const response = String(node.data.resultText || "");
   const messages = normalizeTextAgentMessages(node.data.agentMessages);
@@ -190,6 +191,19 @@ export function TextAgentNodeBody({ node, config, outputPort, incoming, onUpdate
   return (
     <div className="node-body text-node-body text-agent-node-body">
       <OutputPortRow node={node} port={outputPort} onConnectStart={onConnectStart} onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys} />
+      {(reviewTakes.length > 0 || node.data.agentReviewUrl) && <NodeRow label="Review take">
+        <select aria-label="Review image take" disabled={running} value={node.data.agentReviewUrl || ""}
+          onChange={event => onUpdate(node.id, { agentReviewUrl: event.target.value })}>
+          <option value="">Follow connected results</option>
+          {node.data.agentReviewUrl && !reviewTakes.some(take => take.url === node.data.agentReviewUrl) && <option value={node.data.agentReviewUrl}>Disconnected take</option>}
+          {reviewTakes.map((take, index) => <option key={index} value={take.url}>{take.label}</option>)}
+
+        </select>
+      </NodeRow>}
+      {reviewTake && <details className="nodrag nowheel"><summary>View selected take</summary>
+        <img src={reviewTake.url} alt={reviewTake.label} style={{ width: "100%", maxHeight: 160, objectFit: "contain" }} />
+        <p>{reviewTake.prompt || "Original prompt unavailable for this take."}</p>
+      </details>}
       <div className="text-input-port-stack" aria-label="Text Agent node inputs">
         {inputPorts.map((port) => (
           <PortHandle

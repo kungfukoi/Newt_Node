@@ -384,7 +384,7 @@ export const uiStateApi = {
 };
 
 export const moGraphApi = {
-  quote: n => getJson("/api/mograph/price?n=" + n, "Could not verify fal pricing."),
+  quote: (n, format) => getJson("/api/mograph/price?" + new URLSearchParams({ n, ...format }), "Could not verify fal pricing."),
   async render(form) {
     const { response, data } = await fetchJsonApi("/api/node/mograph", { method: "POST", body: form },
       "Render MoGraph", { timeoutMs: 1800000, retryLocalApi: false });

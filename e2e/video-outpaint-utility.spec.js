@@ -193,6 +193,9 @@ test("Seedance outpaint switches controls, prepares a short clip, analyzes conte
   await expect(node.getByLabel("Outpaint Seedance resolution")).toBeVisible();
   await expect(node.getByLabel("Outpaint delivery size")).toHaveCount(0);
   await node.getByLabel("Outpaint Seedance resolution").selectOption("1080p");
+  const targetRatio = node.getByLabel("Outpaint target ratio");
+  await expect(targetRatio.locator("option")).toHaveText(["9:16", "2:3", "3:4", "4:5", "1:1", "5:4", "4:3", "3:2", "16:9", "21:9"]);
+  await targetRatio.selectOption("4:5");
   await expect(node.getByLabel("Outpaint duration seconds")).toHaveCount(0);
   await node.getByRole("button", { name: "Prepare canvas & mask" }).click();
   await expect(node.getByLabel("Prepared outpainting canvas")).toBeVisible();
@@ -203,6 +206,8 @@ test("Seedance outpaint switches controls, prepares a short clip, analyzes conte
   const prompt = node.locator(".node-row").filter({ has: page.locator(".node-row-label", { hasText: /^Prompt$/ }) }).locator("textarea");
   await expect(prompt).toHaveValue("Extend the floor and moving shadows into the padded regions.");
   expect(analysis.outpaintModel).toBe("seedance-2.5");
+  expect(analysis.aspectRatio).toBe("4:5");
+  expect([analysis.preparedPlan.width, analysis.preparedPlan.height]).toEqual([1080, 1350]);
   expect(analysis.sourceVideoUrl).toBe("/outputs/e2e/green-conditioned.mp4");
   expect(analysis.preparedPlan.generationPaddingColor).toBe("green");
   expect(analysis.referenceImageUrls).toEqual(["/outputs/e2e/framing.png"]);
@@ -213,6 +218,7 @@ test("Seedance outpaint switches controls, prepares a short clip, analyzes conte
   await node.locator(".run-node-button").click();
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("seedance-node-editor-draft-v1"))?.nodes.find(n => n.id === "outpaint")?.data?.resultItems?.at(-1)?.videoOutpaint?.rawVideoUrl)).toBe("/outputs/e2e/raw.mp4");
   expect(generation.model).toBe("Seedance 2.5"); expect(generation.videoOutpaintUtility).toBe(true);
+  expect(generation.videoOutpaint.aspectRatio).toBe("4:5");
   expect(preparation.regenerateMaskFill).toBeUndefined();
   expect(generation.videoOutpaint.seedanceResolution).toBe("1080p"); expect(generation.videoOutpaint.outputSize).toBe("1080p");
   expect(generation.seedanceTask).toBe("edit"); expect(generation.durableGeneration).toBe(true);

@@ -1,8 +1,8 @@
 .mograph-modal { position: fixed; inset: 0; z-index: 20000; display: grid; place-items: center; background: #000b; }
 .mograph-modal iframe { width: 98vw; height: 96dvh; border: 1px solid #414143; border-radius: 12px; background: #0b0b0c; }
-.mograph-body :is(.mograph-open,.mograph-audio-copy,.mograph-eye-copy) { width: 100%; border: 1px solid #48484a; border-radius: 6px; padding: 8px; color: inherit; background: #28282a; cursor: pointer; }
-.mograph-body :is(.mograph-open,.mograph-audio-copy,.mograph-eye-copy):hover:enabled { border-color: #f0c83b; }
-.mograph-body :is(.mograph-open,.mograph-audio-copy,.mograph-eye-copy):disabled { cursor: default; opacity: .55; }
+.mograph-body :is(.mograph-open,.mograph-audio-copy) { width: 100%; border: 1px solid #48484a; border-radius: 6px; padding: 8px; color: inherit; background: #28282a; cursor: pointer; }
+.mograph-body :is(.mograph-open,.mograph-audio-copy):hover:enabled { border-color: #f0c83b; }
+.mograph-body :is(.mograph-open,.mograph-audio-copy):disabled { cursor: default; opacity: .55; }
 .mograph-body textarea { min-height: 65px; width: 100%; }
 .mograph-body .node-row { grid-template-columns: minmax(70px, 32%) minmax(0, 1fr); }
 .mograph-body input[type=checkbox] { accent-color: #f0c83b; }
@@ -11,5 +11,5 @@
 .mograph-ports { display: flex; gap: 6px; margin-bottom: 9px; }
 .mograph-ports button { flex: 1; background: #252525; border: 1px solid #414141; color: #ddd; font-size: 12px; padding: 5px; border-radius: 6px; cursor: pointer; }
 .mograph-ports button:disabled { opacity: .45; cursor: default; }
-.mograph-body :is(.mograph-audio-copy,.mograph-eye-copy) { font-size: 12px; margin: 0 0 7px; }
+.mograph-body .mograph-audio-copy { font-size: 12px; margin: 0 0 7px; }
 .mograph-body .node-row select { text-overflow: ellipsis; }

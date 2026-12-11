@@ -18,6 +18,11 @@
     <label class="row">Face tracking <select id="device"><option>CPU</option><option>GPU</option></select></label>
     <div id="timing">Initializing model…</div>
     <hr>
+    <h2>Output frame</h2>
+    <label class="audioSelect">Aspect ratio<select id="outputRatio"></select></label>
+    <label class="audioSelect">Resolution<select id="outputResolution"></select></label>
+    <div class="note" id="outputDimensions"></div>
+    <hr>
     <h2>3D head turns</h2>
     <div class="note" id="depthState"></div>
     <label class="row">Depth <input type="range" min="0" max="2.5" value="1" step=".05" id="relief"><output id="depthValue">1×</output></label>

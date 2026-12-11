@@ -42,7 +42,6 @@ test("saved editor preference opens Ideogram in the shared model picker", async 
     await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", fileName: "edited.png", type: "image", provider: "fal.ai", width: 640, height: 360 } } });
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with Ideogram 4.5", exact: true }).click();
   await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByText("Ideogram 4.5 Precise Edit", { exact: false })).toBeVisible();

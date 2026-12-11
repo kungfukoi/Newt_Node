@@ -1,3 +1,4 @@
+import {outputFormat} from "../../public/mograph/output-format.mjs";
 import { moGraphApi } from "../api/newtApi.js";
 import { appendWorkflowContextFormFields } from "../workflowContext.js";
 
@@ -41,7 +42,7 @@ export function moGraphInputs(node, incoming, urlFor) {
   return { portrait, depth, audioTracks, soundtrack, missingSoundtrack, missing, connected: image !== null };
 }
 
-export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, update, audioCopy = false, eyeCopy = false }) {
+export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, update, audioCopy = false, estimateUsd }) {
   const makeForm = () => {
     const form = new FormData();
     appendWorkflowContextFormFields(form, workflowContext);
@@ -56,20 +57,20 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
     update({ moGraphProgress: "Finding open eyes…" });
     const url = new URL("/mograph/open-eyes.mjs", window.location.origin);
     const { openEyes } = await import(/* @vite-ignore */ url.href);
-    const { frames, n } = await openEyes(source.url, (i, total) => {
+    const { frames, n, frameCodec } = await openEyes(source.url, (i, total) => {
       if (!shouldTrack()) throw new Error("MoGraph stopped.");
       if (i % 6 === 1) update({ moGraphProgress: "Restoring eyes " + i + " / " + total });
     });
     if (!shouldTrack()) return;
     const copy = makeForm();
     copy.append("mode", "OpenEyes");
+    if (frameCodec) copy.append("frameCodec", frameCodec);
     copy.append("sourceVideoUrl", source.url);
     copy.append("n", String(n));
     copy.append("frames", frames, "open-eyes.bin");
     update({ moGraphProgress: "Saving open eyes…" });
     return moGraphApi.render(copy);
   }
-  if (eyeCopy) return { item: await restoreEyes(selected) };
   if (inputs.missingSoundtrack) throw new Error(inputs.missingSoundtrack);
   const { soundtrack } = inputs;
   const form = makeForm();
@@ -91,19 +92,26 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
   const paid = mode === "fal";
   let price;
   if (paid) {
-    const { usd } = await moGraphApi.quote(n);
-    if (!Number.isFinite(usd) || usd >= 0.30) throw new Error("Estimate must be under $0.30. Try a shorter take.");
+    // Direct Run carries the displayed quote. Workflow runs obtain a quote
+    // here; the server rechecks both paths immediately before submission.
+    price = estimateUsd ?? (await moGraphApi.quote(n, node.data.moGraphOutputFormat)).usd;
+    if (!Number.isFinite(price) || price <= 0) throw new Error("Could not confirm the fal estimate.");
     if (!shouldTrack()) return;
-    price = usd;
   }
   update({ moGraphProgress: "Tracking face…" });
   const url = new URL("/mograph/runtime.mjs", window.location.origin);
   const { renderGuide } = await import(/* @vite-ignore */ url.href);
-  const pack = await renderGuide({ take, mode, ...inputs }, frame => {
+  const pack = await renderGuide({ take, mode, format: node.data.moGraphOutputFormat, ...inputs }, frame => {
     if (!shouldTrack()) throw new Error("MoGraph stopped.");
     if (frame % 12 === 1) update({ moGraphProgress: "Drawing " + frame + " / " + n });
   });
   if (!shouldTrack()) return;
+  if (node.data.moGraphOutputFormat) {
+    const { ratio, resolution } = outputFormat(node.data.moGraphOutputFormat);
+    form.append("ratio", ratio);
+    form.append("resolution", resolution);
+  }
+  if (pack.frameCodec) form.append("frameCodec", pack.frameCodec);
   form.append("mode", mode);
   form.append("n", String(n));
   form.append("frames", pack.frames, "guide.bin");

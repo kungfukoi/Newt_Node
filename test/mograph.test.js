@@ -1,3 +1,4 @@
+import {outputFormat, renderSize} from "../public/mograph/output-format.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { modes, shape, curveValues, depthShape } from "../public/mograph/shaper.mjs";
@@ -59,6 +60,17 @@ test("MoGraph verifies pricing and supported durations without submitting a job"
     endpoint_id: new URL(url).searchParams.get("endpoint_id"), currency: "USD", unit, unit_price: .005
   }] }) });
   assert.equal((await moGraphPrice("fixture", 121, fake("megapixels"))).usd, .25);
+  const vertical = outputFormat({ ratio:"9:16", resolution:"1080p" });
+  assert.deepEqual([vertical.width, vertical.height], [1080, 1920]);
+  assert.deepEqual(renderSize(vertical,true), {width:1088, height:1920});
+  const hd = await moGraphPrice("fixture",73,fake("megapixels"),vertical);
+  assert.equal(hd.units,Math.ceil(1088*1920*73/1e6));
+  for (const [resolution,w,h] of [["4K",3840,2160],["1080p",1920,1080],["720p",1280,720],["480p",854,480],["640 px",640,360]]) {
+    const horizontal = outputFormat({resolution,ratio:"16:9"}), vertical = outputFormat({resolution,ratio:"9:16"});
+    assert.deepEqual([horizontal.width,horizontal.height,vertical.width,vertical.height],[w,h,h,w]);
+  }
+  assert.deepEqual([outputFormat().width,outputFormat().height],[640,640]);
+  assert.throws(() => outputFormat({ resolution:"invalid" }), /supported/);
   await assert.rejects(moGraphPrice("", 73, fake("megapixels")), /credential/);
   await assert.rejects(moGraphPrice("fixture", 73, fake("seconds")), /pricing/);
   await assert.rejects(moGraphPrice("fixture", 999, fake("megapixels")), /duration/);

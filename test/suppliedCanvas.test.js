@@ -13,7 +13,9 @@ import { videoOutpaintFingerprint } from "../src/videoOutpaint.js";
 test("supplied canvas uses union of content bounds and rejects unsupported framing", () => {
   assert.deepEqual(suppliedCanvasGeometry({ width: 100, height: 100 }, { width: 100, height: 100 }, "crop=80:60:10:20 crop=80:64:10:18").sourceCrop, { x: 10, y: 18, width: 80, height: 64 });
   assert.equal(suppliedCanvasRatio({ width: 1920, height: 1080 }), "16:9");
-  assert.throws(() => suppliedCanvasRatio({ width: 400, height: 300 }), /reformat/);
+  assert.equal(suppliedCanvasRatio({ width: 400, height: 300 }), "4:3");
+  assert.equal(suppliedCanvasRatio({ width: 1080, height: 1350 }), "4:5");
+  assert.throws(() => suppliedCanvasRatio({ width: 400, height: 200 }), /reformat/i);
   assert.throws(() => suppliedCanvasGeometry({ width: 100, height: 100 }, {}, "crop=-1:-1:100:100"), /Could not detect/);
 });
 

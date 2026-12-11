@@ -1,9 +1,13 @@
+import { ImagePixelTool } from "./ImagePixelTool.jsx";
 import { isFlux3Model, flux3ResolutionOptions } from "../flux3.js";
 import { isNanoBanana3Model, nanoBanana3ModelName, nanoBanana3EditorResolutions, nanoBanana3LayerCounts, nanoBanana3Providers } from "../nanoBanana3.js";
 import { nanoBanana21ResolutionOptions } from "../nanoBanana21.js";
 import { imageEditRequiresFal, imageEditUsesSelectionGuide, isSeedream55Edit } from "../imageEdit.js";
 import { prepareSeedreamLabelTranslator, seedream55AspectRatios, seedream55Backgrounds, seedream55Formats, seedream55Sizes, translateSeedreamLabels } from "../seedream55Editor.js";
 import React from "react";
+import { DrawingToolOptions, ImageEditToolbar, IconButton, imageEditToolLabel } from "./ImageEditToolbar.jsx";
+import { LayerMaskProperties, LayerPixelCanvas, maskCanvas } from "./LayerPixelTools.jsx";
+import { layerGeometryForBounds, renderMaskedLayer } from "./SeedreamLayerEditor.jsx";
 import { Boxes } from "lucide-react";
 import { validateEditBoxes } from "../imageEditBoxes.js";
 import { exportBoxSelections } from "../imageEditBoxExport.js";
@@ -11,10 +15,10 @@ import { useImageEditBoxNames } from "../useImageEditBoxNames.js";
 import { imageEditDownload, downloadImageEdit } from "../imageEditSave.js";
 import { boxNeedsObject, boxNeedsIdentification, objectMaskForBox, boxFromSelectionPixels } from "../imageEditBoxModels.js";
 import { ImageEditBoxesOverlay, ImageEditBoxesPanel, ImageEditBoxPreview } from "./ImageEditBoxes.jsx";
-import { LayerStackControls, LayerStackPreview, compositionSize, consolidateLayerStacks, cropLayerSelection, downloadLayerPsd, extractLayerSelection, initializeLayerStack, isLayerVisible, layerCompositeBlob, layerEditSource, mergeLayerSeparation, pasteLayerSelection, renderLayerStack, uploadLayerComposite } from "./SeedreamLayerEditor.jsx";
+import { LayerProperties, LayerStackControls, LayerStackPreview, compositionSize, consolidateLayerStacks, cropLayerSelection, downloadLayerPsd, extractLayerSelection, initializeLayerStack, isLayerVisible, layerCompositeBlob, layerEditSource, mergeLayerSeparation, pasteLayerSelection, renderLayerStack, uploadLayerComposite } from "./SeedreamLayerEditor.jsx";
 import { imageEditDraftScope, imageLayerDraftKey, readImageLayerDraft, saveImageLayerDraft, updateImageLayerDraft, writeImageLayerDraft } from "../imageLayerDrafts.js";
 import { drawObjectMask, objectAtPoint, selectObjectMarks, sam2Defaults } from "../objectSelection.js";
-import { ArrowUpRight, Brush, Check, Circle, Download, Eraser, Hand, Layers, LoaderCircle, Maximize, Minus, Pencil, Plus, Redo2, RefreshCcw, Save, Scan, ScanSearch, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { Brush, Check, Download, Eraser, Layers, LoaderCircle, Maximize, Minus, Pencil, Plus, RefreshCcw, Save, X } from "lucide-react";
 import { drawImageEditMarks, imageEditColors, imageEditHasPixels, imageEditPoint, imageEditSize } from "../imageEdit.js";
 import { nodeApi } from "../api/newtApi.js";
 import { imageEditModelOptions, normalizeImageEditModel } from "../imageEdit.js";
@@ -23,14 +27,10 @@ import { isIdeogram45Model, ideogram45QualityOptions } from "../ideogram45.js";
 import { appendWorkflowContextFormFields } from "../workflowContext.js";
 import { MediaCompareDivider } from "./MediaCompareDivider.jsx";
 import "./imageEditStudio.css";
+import "./imageEditPanels.css";
 
-const tools = [["pen", Pencil, "Draw"], ["arrow", ArrowUpRight, "Arrow"], ["ellipse", Circle, "Circle"], ["rectangle", Square, "Rectangle"], ["text", Type, "Text note"], ["eraser", Eraser, "Erase marks"], ["hand", Hand, "Pan"]];
 const blobOf = (canvas) => new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not prepare the drawing.")), "image/png"));
 const emptyHistory = { past: [], marks: [], future: [] };
-
-function IconButton({ icon: Icon, label, active = false, ...props }) {
-  return <button type="button" title={label} aria-label={label} aria-pressed={active} className={`ies-icon ${active ? "active" : ""}`} {...props}><Icon size={18} /></button>;
-}
 
 const samObjectSelectionModel = "SAM 3.1";
 const sam2ScanModel = "SAM 2";
@@ -51,7 +51,7 @@ function scanScopeForOptions(options) {
   return options.sam2 ? "sam2" : "sam";
 }
 
-export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvailable, atlasAvailable, googleAvailable, nanoBanana3Provider, provider: defaultProvider = falAvailable ? "fal" : "", model: selectedModel, canApply, onAccept, onClose, showApiCosts = false }) {
+export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvailable, atlasAvailable, googleAvailable, nanoBanana3Provider, provider: defaultProvider = falAvailable ? "fal" : "", model: selectedModel, canApply, onAccept, onClose, onRenderImageEdit, onNavigate, showApiCosts = false }) {
   const model = normalizeImageEditModel(selectedModel);
   const nanoBanana3 = isNanoBanana3Model(model);
   const seedream = isSeedream55Edit(model);
@@ -120,10 +120,25 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const [layerSession, setLayerSession] = React.useState(null);
   const [stackDraft, setStackDraft] = React.useState(null);
   const [stackSelection, setStackSelection] = React.useState(null);
+  const [pixelSession, setPixelSession] = React.useState(null);
+  const inlineRaster = Boolean(pixelSession && pixelSession.id !== "crop");
+  const inspectorTool = pixelSession?.id === "tone" || pixelSession?.id === "overlay";
+  const [pixelInspector, setPixelInspector] = React.useState(null);
+  React.useLayoutEffect(() => {
+    pixelInspector?.closest("details")?.scrollIntoView({ block: "nearest" });
+  }, [pixelInspector]);
+  const [pixelOptions, setPixelOptions] = React.useState(null);
+  const [maskTarget, setMaskTarget] = React.useState("");
+  const [reveal, setReveal] = React.useState(false);
+  const [hardness, setHardness] = React.useState(70);
+  const [sample, setSample] = React.useState(null);
+  const [aligned, setAligned] = React.useState(false);
+  const [moveTarget, setMoveTarget] = React.useState("layer");
+  const [movingMark, setMovingMark] = React.useState(null);
   const [moveLayers, setMoveLayers] = React.useState(false);
   const [selectionDestination, setSelectionDestination] = React.useState("");
   const layerTarget = Boolean(layerSession);
-  const showComposition = layerTarget && moveLayers;
+  const showComposition = !inlineRaster && layerTarget && moveLayers && moveTarget === "layer";
   const activeLayer = stackDraft?.layers.find(entry => entry.url === stackDraft.selected);
   const layerSelection = stackSelection?.key === layerSession?.key && stackSelection?.primary === stackDraft?.selected
     ? stackSelection : null;
@@ -168,7 +183,10 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const result = versions[resultIndex];
   const resultLayerGroup = result?.layerGroup || layerSession?.items[0]?.layerGroup;
   const reviewing = Boolean(result);
-  const previewOnly = reviewing || layerMode || showComposition || view !== "result";
+  const readOnlyView = reviewing || layerMode || view !== "result";
+  const previewOnly = readOnlyView || showComposition;
+  const masking = Boolean(activeLayer?.maskUrl && maskTarget === activeLayer.url && !moveLayers);
+  const inlinePixels = !readOnlyView && !moveLayers && (tool === "stamp" || (masking && ["pen","eraser","rectangle","ellipse","arrow"].includes(tool)));
   const layerOptions = React.useMemo(() => {
     const groups = new Map();
     let separation = 0;
@@ -179,7 +197,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     });
     return [...groups.values()];
   }, [versions]);
-  const marks = draft ? [...history.marks, draft] : history.marks;
+  const marks = movingMark ? history.marks.map((mark, i) => i === movingMark.index ? movingMark.mark : mark) : draft ? [...history.marks, draft] : history.marks;
   const boxes = history.marks.filter(mark => mark.layer === "boxes");
   const hasDrawing = history.marks.some((mark) => mark.layer === "drawing" && mark.tool !== "eraser");
   const hasSelection = history.marks.some((mark) => mark.layer === "selection" && mark.tool !== "eraser");
@@ -206,10 +224,10 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     if (busyRef.current || saving || !size || namingBoxes.length) return;
     setSaving(true); setError("");
     try {
-      if (showComposition) {
-        const composition = await renderLayerStack(layerSession, stackDraft);
+      if (showComposition || (!reviewing && !boxes.length && !hasSelection && stackDraft?.layers.some(entry => entry.maskUrl || entry.replacement || stackDraft.layers.length > 1))) {
+        const composition = await renderLayerStack(layerSession, await finishStackForDone());
         downloadImageEdit({ blob: await layerCompositeBlob(composition.canvas), fileName: layerExportName(layerSession, "composition.png") });
-      } else downloadImageEdit(await imageEditDownload({ base, result, size, marks: history.marks, prompt, blank, lockAlpha: layerTarget }));
+      } else downloadImageEdit(await imageEditDownload({ base, result, size, marks: history.marks, prompt, blank, lockAlpha: layerTarget && !base.blankLayer }));
     }
     catch (failure) { setError(failure.message || "Could not save the image to disk."); }
     finally { if (mounted.current) setSaving(false); }
@@ -222,7 +240,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     if (busyRef.current || saving || !size || !hasDrawing) return;
     busyRef.current = true; setSaving(true); setError("");
     try {
-      const { blob } = await imageEditDownload({ base, size, marks: history.marks.filter(mark => mark.layer === "drawing"), prompt: "", blank, lockAlpha: true });
+      const { blob } = await imageEditDownload({ base, size, marks: history.marks.filter(mark => mark.layer === "drawing"), prompt: "", blank, lockAlpha: !base.blankLayer });
       const output = await uploadLayerComposite(blob, size, workflowContext);
       applyLayerResult(output);
     } catch (failure) { setError(failure.message || "Could not apply the drawing to the layer."); }
@@ -277,7 +295,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
 
   function layerPixelSignature(draft) {
     return JSON.stringify(draft.layers.filter(entry => isLayerVisible(entry, draft.folders) && entry.opacity > 0).map(entry =>
-      [entry.replacement?.url || entry.url, entry.x, entry.y, entry.width, entry.height, entry.scale, entry.rotation, entry.opacity]));
+      [entry.replacement?.url || entry.url, entry.blendMode || "normal", entry.maskEnabled === false ? "" : entry.maskUrl || "", entry.x, entry.y, entry.width, entry.height, entry.scale, entry.rotation, entry.opacity]));
   }
 
   async function saveDoneDrawing(state, lockAlpha) {
@@ -297,7 +315,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       if (state) {
         replacement = versions[state.resultIndex];
         if (!replacement && state.size && state.history.marks.some(mark => mark.layer === "drawing" && mark.tool !== "eraser")) {
-          replacement = await saveDoneDrawing(state, true);
+          replacement = await saveDoneDrawing(state, !state.base.blankLayer);
         }
         if (!replacement && state.base.url !== source.url) replacement = state.base;
       }
@@ -539,12 +557,16 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   }
   function discardEdits() { if (!busyRef.current && !saving && !modelSaving) onClose(); }
   function keyboard(event) {
+    if (rootRef.current?.querySelector(".ies-shape-menu:popover-open")) return;
     if (event.target.closest('.ies-box-name-input, [aria-label="Rename layer"], [aria-label="Rename folder"]') || (event.target.closest(".ies-compare-handle") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))) return;
     if (event.target.closest(".ies-transform-handle") && event.key.startsWith("Arrow")) return;
     if (event.target.closest(".ies-layer-resize") && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     if (event.altKey && event.target.closest(".ies-layer-row-name[draggable='true']") && ["ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.stopPropagation();
     if (event.key === "Escape") { event.preventDefault(); discardEdits(); return; }
+    if (!pixelSession && onNavigate && !busy && !saving && !history.marks.length && !prompt.trim() && !result && !layerHistory?.past.length && !event.target.closest("input, textarea, select, [role=slider], [contenteditable]") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+      event.preventDefault(); onNavigate(event.key === "ArrowLeft" ? -1 : 1); return;
+    }
     if (event.key === "Tab") {
       const container = rootRef.current;
       const controls = [...container.querySelectorAll('button:not(:disabled), summary, a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [role="slider"][tabindex="0"]')].filter((element) => {
@@ -560,7 +582,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
       event.preventDefault();
       const forward = event.shiftKey || event.key.toLowerCase() === "y";
       const strokeChanges = forward ? history.future : history.past;
-      if (layerTarget && (showComposition || !strokeChanges.length)) restoreLayerHistory(forward);
+      if (layerTarget && (showComposition || inlinePixels || !strokeChanges.length)) restoreLayerHistory(forward);
       else if (forward) redo();
       else undo();
     }
@@ -612,10 +634,25 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
   }
   function pointerDown(event) {
-    if (tool === "boxes" && !previewOnly) return;
+    if ((tool === "boxes" || (moveLayers && moveTarget === "box")) && !previewOnly) return;
     if (event.button !== 0 || busyRef.current || saving || restoringSelections || !size || dragRef.current) return;
     event.preventDefault(); event.stopPropagation();
     const start = point(event);
+    if (moveLayers && moveTarget === "drawing" && !readOnlyView) {
+      const hit = document.createElement("canvas");
+      hit.width = drawingRef.current.width; hit.height = drawingRef.current.height;
+      const ctx = hit.getContext("2d", { willReadFrequently: true });
+      const index = history.marks.findLastIndex(mark => {
+        if (mark.layer !== "drawing" || mark.tool === "eraser") return false;
+        drawImageEditMarks(ctx, [mark], hit.width, hit.height);
+        return ctx.getImageData(Math.min(hit.width - 1, Math.floor(start.x * hit.width)), Math.min(hit.height - 1, Math.floor(start.y * hit.height)), 1, 1).data[3] > 0;
+      });
+      if (index >= 0) {
+        dragRef.current = { pointerId: event.pointerId, start, index, original: history.marks[index] };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     if (!previewOnly && tool === "object" && !blank) {
       selectionName.current = "";
       const mask = objectAtPoint(objectMasks, start);
@@ -639,6 +676,12 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.preventDefault();
+    if (drag.original) {
+      const p = point(event);
+      drag.next = { ...drag.original, points: drag.original.points.map(q => ({ x: q.x + p.x - drag.start.x, y: q.y + p.y - drag.start.y })) };
+      setMovingMark({ index: drag.index, mark: drag.next });
+      return;
+    }
     if (drag.mark.tool === "hand") {
       const pan = { x: drag.pan.x + event.clientX - drag.clientX, y: drag.pan.y + event.clientY - drag.clientY };
       setCanvasView((view) => ({ ...view, pan }));
@@ -655,6 +698,10 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   function pointerUp(event) {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.original) {
+      if (drag.next && event.type === "pointerup") commit(history.marks.map((mark, i) => i === drag.index ? drag.next : mark));
+      setMovingMark(null); dragRef.current = null; return;
+    }
     if (drag.mark.tool !== "hand" && event.type !== "pointercancel") commit([...history.marks, drag.mark]);
     dragRef.current = null; setDraft(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
@@ -727,6 +774,11 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
             referenceUrls: JSON.stringify(output.references.map(reference => reference.url)),
           };
         for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
+      }
+      if (splitLayers && activeLayer?.maskUrl && activeLayer.maskEnabled !== false) {
+        const pixels = await renderMaskedLayer(editBase.url, activeLayer.maskUrl);
+        const masked = await uploadLayerComposite(await layerCompositeBlob(pixels), pixels, workflowContext);
+        form.set("sourceUrl", masked.url);
       }
       if (drawing) form.append("drawing", drawing, "drawing.png");
       if (selection) form.append("selection", selection, "selection.png");
@@ -802,7 +854,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   }
   function stackFor(target) {
     const group = target.layerGroup;
-    const saved = layerDrafts.current.get(group);
+    const saved = layerDrafts.current.get(group || "image:" + target.url);
     const urls = saved && new Set(saved.layers.map(entry => entry.url));
     return {
       key: group || "image:" + target.url,
@@ -836,11 +888,11 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     lastLayerStack.current = stack.key;
     stageLayerChanges({ stackKey: stack.key, draft: next, results: stack.result ? [stack.result] : [] });
   }
-  function recordLayerChange(gesture, stack = layerSession, draft = stackDraft) {
+  function recordLayerChange(gesture, stack = layerSession, draft = stackDraft, tools) {
     if (!stack || !draft) return;
     const previous = stackHistory.current.get(stack.key);
     if (gesture && previous?.gesture === gesture) return;
-    stackHistory.current.set(stack.key, { past: [...(previous?.past || []).slice(-49), { stack, draft }], future: [], gesture });
+    stackHistory.current.set(stack.key, { past: [...(previous?.past || []).slice(-49), { stack, draft, tools }], future: [], gesture });
   }
   function changeStackDraft(next, gesture) {
     recordLayerChange(gesture);
@@ -851,7 +903,7 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     const { past, future } = layerHistory;
     const snapshot = (forward ? future : past).at(-1);
     if (!snapshot) return;
-    const current = { stack: layerSession, draft: stackDraft };
+    const current = { stack: layerSession, draft: stackDraft, tools: captureTools() };
     stackHistory.current.set(layerSession.key, forward
       ? { past: [...past, current], future: future.slice(0, -1) }
       : { past: past.slice(0, -1), future: [...future, current] });
@@ -869,18 +921,23 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     }
     setLayerSession(snapshot.stack);
     storeStackDraft(next, snapshot.stack);
-    if (source.url !== base.url || next.selected !== stackDraft.selected) loadLayerTools(snapshot.stack, next);
+    if (source.url !== base.url || next.selected !== stackDraft.selected) {
+      if (snapshot.tools?.base.url === source.url && snapshot.draft.selected === next.selected) restoreTools(source, snapshot.tools);
+      else loadLayerTools(snapshot.stack, next);
+      if (tool === "stamp") setTool("stamp");
+    }
   }
   function captureTools() {
     return { base, size, history, prompt, mode, blank, selectedBoxId, resultIndex, tool, layer, selectionName: selectionName.current };
   }
-  function restoreTools(source, saved) {
+  function restoreTools(source, saved, keepView = false) {
     if (base.url !== source.url) skipSelectionRestore.current = Boolean(saved);
     setBase(source); setHistory(saved?.history || emptyHistory); setDraft(null);
     setPrompt(saved?.prompt || ""); setMode(saved?.mode || "edit"); setBlank(saved?.blank || false);
     setSelectedBoxId(saved?.selectedBoxId || ""); setTool(saved?.tool || "pen"); setLayer(saved?.layer || "drawing");
     selectionName.current = saved?.selectionName || "";
-    setResultIndex(saved?.resultIndex ?? -1); setView("result"); setError(""); fitImage();
+    setResultIndex(saved?.resultIndex ?? -1); setView("result"); setError("");
+    if (!keepView) fitImage();
   }
   function rememberLayerTools() {
     if (layerSession) layerToolDrafts.current.set(JSON.stringify([layerSession.key, stackDraft.selected]), captureTools());
@@ -894,6 +951,12 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     setStackSelection(null);
     if (layerSession) rememberLayerTools();
     else sourceDraft.current = captureTools();
+    if (layerSession && layerSession.key !== stack.key) {
+      for (const item of stack.items) {
+        const saved = layerToolDrafts.current.get(JSON.stringify([layerSession.key, item.url]));
+        if (saved) layerToolDrafts.current.set(JSON.stringify([stack.key, item.url]), saved);
+      }
+    }
     const next = initialDraft || initializeLayerStack(stack, layerDrafts.current.get(stack.key));
     setLayerSession(stack);
     storeStackDraft(next, stack);
@@ -946,13 +1009,13 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     changeStackDraft(next);
     loadLayerTools(layerSession, next);
   }
-  async function addSelectionToStack(target) {
+  async function addSelectionToStack(target, lift = false) {
     if (busyRef.current || saving || !size || (!selectionBox && !hasSelection)) return;
     busyRef.current = true; setSaving(true); setError("");
     try {
       const mask = selectionBox ? null : await renderLayer("selection");
       if (!selectionBox && !mask) throw new Error("Select visible pixels first.");
-      const cutout = await extractLayerSelection(base.url, size, mask, selectionBox);
+      const cutout = await extractLayerSelection(base.url, size, mask, selectionBox, lift, activeLayer?.maskEnabled === false ? "" : activeLayer?.maskUrl);
       const previous = layerSession || currentLayerStack();
       const previousDraft = stackDraft || initializeLayerStack(previous, layerDrafts.current.get(previous.key));
       const sourceGeometry = layerSession ? previousDraft.layers.find(entry => entry.url === previousDraft.selected)
@@ -971,7 +1034,9 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         const item = { ...output, label: name, before: base.url, layerGroup: group, layer: { index: previousDraft.layers.length } };
         const promoted = group !== previous.key ? previous.items.map(entry => ({ ...entry, layerGroup: group, before: entry.url })) : [];
         const nextStack = { ...previous, key: group, canvasSize: previousDraft.canvasSize, items: [...(promoted.length ? promoted : previous.items), item] };
-        const nextDraft = { ...previousDraft, selected: item.url, layers: [...previousDraft.layers,
+        const remainder = lift && await uploadLayerComposite(await layerCompositeBlob(cutout.remainder), size, workflowContext);
+        const lower = previousDraft.layers.map(entry => remainder && entry.url === previousDraft.selected ? { ...entry, replacement: remainder } : entry);
+        const nextDraft = { ...previousDraft, selected: item.url, layers: [...lower,
           { ...cropped.geometry, url: item.url, name, visible: true, opacity: 100 }] };
         const added = [...promoted, item];
         recordLayerChange(undefined, promoted.length ? { ...previous, key: group, items: promoted } : previous, previousDraft);
@@ -979,6 +1044,10 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
         versionDrafts.current.push(...added.map(() => undefined));
         setVersions(old => [...old, ...added]);
         enterLayerStack(nextStack, nextDraft);
+        if (lift) {
+          layerToolDrafts.current.delete(JSON.stringify([nextStack.key, previousDraft.selected]));
+          setMaskTarget(""); setMoveTarget("layer"); setMoveLayers(true);
+        }
       }
     } catch (failure) { setError(failure.message || "Could not add the selection to the layer stack."); }
     finally { busyRef.current = false; setSaving(false); }
@@ -1001,7 +1070,8 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     busyRef.current = true; setSaving(true); setError("");
     try {
       const stack = currentLayerStack();
-      const composition = await renderLayerStack(stack, layerDrafts.current.get(stack.key), format === "psd");
+      const draft = layerSession && !reviewing ? await finishStackForDone() : layerDrafts.current.get(stack.key);
+      const composition = await renderLayerStack(stack, draft, format === "psd");
       if (format === "psd") await downloadLayerPsd(composition, layerExportName(stack, "layers.psd"));
       else {
         const output = await uploadLayerComposite(await layerCompositeBlob(composition.canvas), composition, workflowContext);
@@ -1020,6 +1090,160 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
   const inspectorStack = layerSession || currentLayerStack();
   const inspectorDraft = stackDraft || initializeLayerStack(inspectorStack, layerDrafts.current.get(inspectorStack.key));
   const inspectorSelection = layerTarget ? selectedLayerUrls : new Set([inspectorDraft.selected]);
+  const brushLayer = inspectorDraft.layers.find(entry => entry.url === inspectorDraft.selected);
+  const activeBrush = React.useRef();
+  const brushKey = JSON.stringify([inspectorStack.key, brushLayer?.url, brushLayer?.replacement?.url, brushLayer?.maskUrl]);
+  activeBrush.current = brushKey;
+  function applyBrushPatch(patch) {
+    const next = { ...inspectorDraft, layers: inspectorDraft.layers.map(entry => entry.url === brushLayer.url ? { ...entry, ...patch } : entry) };
+    if (!layerSession) {
+      recordLayerChange(undefined, inspectorStack, inspectorDraft);
+      enterLayerStack(inspectorStack, next);
+    } else {
+      changeStackDraft(next);
+      if (patch.replacement) {
+        setBase(layerEditSource(layerSession, next.layers.find(entry => entry.url === brushLayer.url)));
+        setHistory(current => ({ ...emptyHistory, marks: current.marks.filter(mark => mark.layer !== "drawing") }));
+        layerToolDrafts.current.delete(JSON.stringify([layerSession.key, brushLayer.url]));
+      }
+    }
+  }
+  async function saveBrushPixels(canvas, masking) {
+    if (busyRef.current) throw new Error("Wait for the current layer edit to finish.");
+    busyRef.current = true; setSaving(true);
+    try {
+      const output = await uploadLayerComposite(await layerCompositeBlob(canvas), canvas, workflowContext);
+      if (!mounted.current || activeBrush.current !== brushKey) throw new Error("The selected layer changed while saving.");
+      applyBrushPatch(masking ? { maskUrl: output.url, maskEnabled: true } : { replacement: output });
+    } finally { busyRef.current = false; if (mounted.current) setSaving(false); }
+  }
+
+  async function applyPixelEdit(session, edit) {
+    const { source, stack, draft, entry } = session;
+    const render = input => onRenderImageEdit({ ...input, editContext: item.editContext }, edit);
+    const output = await render(source);
+    const geometric = ["crop", "rotateClockwise", "flipVertical", "flipHorizontal"].includes(edit.type);
+    const maskUrl = entry.maskUrl && geometric ? (await render({ url: entry.maskUrl, type: "image", fileName: "layer-mask.png" })).url : entry.maskUrl;
+    let geometry = {}, canvasSize = draft.canvasSize;
+    if (edit.type === "crop" || edit.type === "rotateClockwise") {
+      const fullCanvas = draft.layers.length === 1 && entry.x === 0 && entry.y === 0 && entry.scale === 100 && !entry.rotation && entry.width === canvasSize.width && entry.height === canvasSize.height;
+      if (fullCanvas) {
+        canvasSize = { width: output.width, height: output.height };
+        geometry = { x: 0, y: 0, ...canvasSize };
+      } else if (edit.type === "crop") {
+        const { x, y, width, height } = edit.cropRect;
+        geometry = layerGeometryForBounds(entry, { left:x, top:y, right:x+width, bottom:y+height }, 100, 100);
+      } else {
+        geometry = { x:entry.x + (entry.width-entry.height)/2, y:entry.y + (entry.height-entry.width)/2, width:entry.height, height:entry.width };
+      }
+    }
+    const nextStack = { ...stack, canvasSize };
+    const next = { ...draft, canvasSize, layers: draft.layers.map(layer => layer.url === entry.url ? { ...layer, ...geometry, replacement:output, maskUrl } : layer) };
+    recordLayerChange(undefined, stack, draft, captureTools());
+    rememberLayerTools();
+    setLayerSession(nextStack); storeStackDraft(next, nextStack);
+    restoreTools(layerEditSource(nextStack, next.layers.find(layer => layer.url === entry.url)), null, inlineRaster);
+    setMoveTarget("layer"); setMoveLayers(true); setPixelSession(null);
+    rootRef.current?.focus({ preventScroll: true });
+  }
+
+  async function startPixelTool(id) {
+    if (busyRef.current) return;
+    busyRef.current = true; setSaving(true); setError("");
+    try {
+      const stack = inspectorStack, draft = inspectorDraft, entry = brushLayer;
+      const source = result || (hasDrawing ? await saveDoneDrawing(captureTools(), !base.blankLayer) : layerEditSource(stack, entry));
+      const session = { id, toolbarHeight: pixelOptions?.parentElement.offsetHeight, source: { ...source, type:"image" }, stack, draft, entry };
+      if (["flipHorizontal", "flipVertical", "rotateClockwise"].includes(id)) {
+        await applyPixelEdit(session, { type:id });
+      } else {
+        setPixelSession(session); setMaskTarget(""); setView("result");
+      }
+    } catch (failure) { setError(failure.message || "Could not prepare this image tool."); }
+    finally { busyRef.current = false; setSaving(false); }
+  }
+
+  async function finishPixelEdit(edit) {
+    if (busyRef.current) return;
+    busyRef.current = true; setSaving(true);
+    try { await applyPixelEdit(pixelSession, edit); }
+    finally { busyRef.current = false; setSaving(false); }
+  }
+
+  function chooseTool(id) {
+    if (busyRef.current || saving) return;
+    setMoveLayers(false);
+    if (id === "stamp") { setMaskTarget(""); setLayer("drawing"); }
+    else if (layer === "boxes" && id !== "hand") setLayer("drawing");
+    setTool(id);
+  }
+  function selectMask(url) {
+    if (layerSession) selectStackLayer(url, new Set([url]));
+    else enterLayerStack(inspectorStack, { ...inspectorDraft, selected: url });
+    setMaskTarget(url); setMoveLayers(false); setLayer("drawing"); setTool("pen"); setView("result");
+  }
+  async function addMask() {
+    if (busyRef.current || saving) return;
+    if (hasSelection || selectionBox) {
+      // Rasterize coverage only. Transparent source pixels may still need a white mask.
+      const canvas = document.createElement("canvas");
+      canvas.width = size.width; canvas.height = size.height;
+      const ctx = canvas.getContext("2d");
+      if (selectionBox?.sourceMask) drawObjectMask(ctx, selectionBox.sourceMask, canvas.width, canvas.height);
+      else if (selectionBox) {
+        const r = selectionBox.source;
+        ctx.fillRect((r.x - r.w / 2) * canvas.width, (r.y - r.h / 2) * canvas.height, r.w * canvas.width, r.h * canvas.height);
+      } else drawImageEditMarks(ctx, history.marks, canvas.width, canvas.height, "selection");
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        pixels.data.fill(pixels.data[i + 3], i, i + 3);
+        pixels.data[i + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      try { await saveBrushPixels(canvas, true); } catch (err) { setError(err.message); return; }
+    } else {
+      const canvas = maskCanvas(new Uint8ClampedArray([255]), 1, 1);
+      applyBrushPatch({ maskUrl: canvas.toDataURL(), maskEnabled: true });
+    }
+    setMaskTarget(brushLayer.url); setMoveLayers(false); setTool("pen"); setLayer("drawing"); setView("result");
+  }
+  async function addBlankLayer() {
+    if (busyRef.current || saving) return;
+    busyRef.current = true; setSaving(true);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = inspectorDraft.canvasSize.width; canvas.height = inspectorDraft.canvasSize.height;
+      const output = await uploadLayerComposite(await layerCompositeBlob(canvas), canvas, workflowContext);
+      if (!mounted.current) return;
+      const group = inspectorStack.items[0].layerGroup || crypto.randomUUID();
+      const items = inspectorStack.items.map(entry => ({ ...entry, layerGroup: group }));
+      let n = 1;
+      while (inspectorDraft.layers.some(entry => entry.name === "Layer " + n)) n++;
+      const added = { ...output, label: "Layer " + n, blankLayer: true, layerGroup: group,
+        layer: { index: Math.max(...items.map(entry => entry.layer.index)) + 1 } };
+      const stack = { ...inspectorStack, key: group, canvasSize: inspectorDraft.canvasSize, items: [...items, added] };
+      const layers = [...inspectorDraft.layers];
+      layers.splice(layers.indexOf(brushLayer) + 1, 0, { url: added.url, name: added.label, folderId: brushLayer.folderId,
+        x: 0, y: 0, width: canvas.width, height: canvas.height, scale: 100, rotation: 0, opacity: 100, visible: true });
+      const next = { ...inspectorDraft, layers, selected: added.url };
+      const additions = group === inspectorStack.key ? [added] : [...items, added];
+      recordLayerChange(undefined, { ...inspectorStack, key: group, items }, inspectorDraft);
+      stageLayerChanges({ results: stack.items, stackKey: group, draft: next, replaceResults: true });
+      versionDrafts.current.push(...additions.map(() => undefined));
+      setVersions(previous => [...previous, ...additions]);
+      enterLayerStack(stack, next);
+      setMaskTarget(""); setMoveLayers(false); setLayer("drawing"); setTool("pen");
+    } catch (err) { setError(err.message); }
+    finally { busyRef.current = false; if (mounted.current) setSaving(false); }
+  }
+  function chooseMove() {
+    if (layer === "selection" && hasSelection && !moveLayers) { void addSelectionToStack(null, true); return; }
+    if (!layerSession) enterLayerStack(inspectorStack, inspectorDraft);
+    setMoveTarget(tool === "boxes" && boxes.length ? "box" : hasDrawing ? "drawing" : "layer");
+    setMaskTarget(""); setMoveLayers(true);
+  }
+  const showGenerationActions = reviewing || (!inlinePixels && !moveLayers) || layerMode || Boolean(prompt.trim())
+    || boxes.some(box => box.mode !== "keep") || (mode === "sketch" && hasDrawing) || (mode === "remove" && hasSelection);
   const displayedImageSize = layerTarget ? compositionSize(layerSession.items, layerSession.sourceSize, layerSession.canvasSize) : reviewing && result.width && result.height ? result : size;
   const fitMargin = layerTarget ? 64 : 36;
   const scale = displayedImageSize ? Math.max(0.01, Math.min((viewport.width - fitMargin) / displayedImageSize.width, (viewport.height - fitMargin) / displayedImageSize.height)) : 1;
@@ -1039,78 +1263,31 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
     </div>
     {view === "split" && <MediaCompareDivider split={split} setSplit={setSplit} />}
   </>;
-  const imageSurface = <div ref={surfaceRef} className={`ies-surface ${tool === "hand" || previewOnly ? "panning" : ""}${showAlpha && !layerTarget ? " alpha-preview" : ""}${layerMode || showComposition ? " ies-layer-source" : ""}`} style={layerTarget ? undefined : canvasStyle} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerLeave={() => { setCursor(null); setHoverObject(null); }} onPointerUp={pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}>
+  const pixelTool = pixelSession && <ImagePixelTool key={pixelSession.id + pixelSession.source.url} item={pixelSession.source} tool={pixelSession.id}
+            optionsHost={pixelOptions} inspectorHost={pixelInspector} canvasPoint={point}
+    viewScale={zoom * (layerTarget ? activeLayer.scale / 100 : 1)} editBusy={saving} onApply={finishPixelEdit} onCancel={() => { setPixelSession(null); rootRef.current?.focus({ preventScroll: true }); }} />;
+  const imageSurface = <div ref={surfaceRef} className={`ies-surface ${inlineRaster ? "ies-inline-raster" : ""} ${inlinePixels ? "ies-pixel-target" : ""} ${tool === "hand" || previewOnly ? "panning" : ""}${showAlpha && !layerTarget ? " alpha-preview" : ""}${layerMode || showComposition ? " ies-layer-source" : ""}`} style={layerTarget ? undefined : canvasStyle} onPointerDown={inlineRaster ? undefined : pointerDown} onPointerMove={inlineRaster ? undefined : pointerMove} onPointerLeave={() => { setCursor(null); setHoverObject(null); }} onPointerUp={inlineRaster ? undefined : pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}>
             <img src={reviewing ? result.before : base.url} alt="Original image" draggable={false}
-              style={{ visibility: blank || reviewing ? "hidden" : "visible" }}
+              style={{ visibility: blank || reviewing || inlinePixels ? "hidden" : "visible" }}
               onLoad={readImageSize} onError={() => setError("Could not load the original full-resolution image.")} />
             {!reviewing && size && <><canvas ref={drawingRef} aria-label="Drawing canvas" width={Math.round(size.width * previewScale)} height={Math.round(size.height * previewScale)} /><canvas ref={selectionRef} aria-label="Selection canvas" className="ies-selection" width={Math.round(size.width * previewScale)} height={Math.round(size.height * previewScale)} /></>}
             {!reviewing && size && <canvas ref={hoverRef} aria-label="Object hover preview" className="ies-object-hover" width={Math.round(size.width * previewScale)} height={Math.round(size.height * previewScale)} />}
             {!previewOnly && size && !blank && tool === "boxes" && <ImageEditBoxPreview box={boxes.find(box => box.id === selectedBoxId && boxNeedsObject(box))} size={size} sourceUrl={base.url} />}
-            {!previewOnly && size && !blank && (boxes.length > 0 || tool === "boxes") && <ImageEditBoxesOverlay boxes={boxes} size={size} active={tool === "boxes"} disabled={busy || saving} selectedId={selectedBoxId} onSelect={setSelectedBoxId} onCommit={commitBox} onGesture={active => { boxGesture.current = active; }} />}
+            {!previewOnly && size && !blank && (boxes.length > 0 || tool === "boxes") && <ImageEditBoxesOverlay boxes={boxes} size={size} active={moveLayers ? moveTarget === "box" : tool === "boxes"} disabled={busy || saving} selectedId={selectedBoxId} onSelect={setSelectedBoxId} onCommit={commitBox} onGesture={active => { boxGesture.current = active; }} />}
+            {inlinePixels && brushLayer && <LayerPixelCanvas key={brushLayer.url} layer={brushLayer} masking={masking} tool={tool}
+              reveal={reveal} size={brushSize} hardness={hardness} opacity={opacity} point={point} drawing={history.marks}
+              aligned={aligned} disabled={busy || saving} save={saveBrushPixels} onError={setError}
+              sample={sample?.url === brushLayer.url ? sample.point : null} onSample={p => setSample({ url: brushLayer.url, point: p })} />}
             {reviewing && <img className="ies-result" src={result.url} alt="Edited result" draggable={false} style={{ objectFit: "contain" }} />}
             {!layerTarget && comparison}
-            {cursor && !previewOnly && !busy && ["pen", "eraser"].includes(tool) && <div className="ies-brush-cursor" style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%`, width: Math.max(3, brushSize / 100 * Math.min(displaySize.width, displaySize.height)), aspectRatio: "1", borderColor: tool === "eraser" ? "#fff" : layer === "selection" ? "#72efd8" : color }} />}
+            {cursor && !inlinePixels && !moveLayers && !previewOnly && !busy && ["pen", "eraser"].includes(tool) && <div className="ies-brush-cursor" style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%`, width: Math.max(3, brushSize / 100 * Math.min(displaySize.width, displaySize.height)), aspectRatio: "1", borderColor: tool === "eraser" ? "#fff" : layer === "selection" ? "#72efd8" : color }} />}
+            {inlineRaster && pixelTool}
           </div>;
 
   return <section ref={rootRef} tabIndex={-1} className="image-edit-studio" aria-label="Image Edit" role="dialog" aria-modal="true" onKeyDownCapture={keyboard} onPointerDown={(event) => event.stopPropagation()}>
     <header className="ies-header">
       <span><Pencil size={18} /><strong>Image Edit</strong><small>{item.label || item.fileName || "Image"}</small></span>
-      <div className="ies-header-actions">
-        <button className="ies-export-psd" type="button" aria-label="Export PSD" title="Export PSD" disabled={busy || saving || !size}
-          onClick={() => saveLayerStack("psd")}><Download size={17} /><span>Export PSD</span></button>
-        <IconButton icon={Save} label="Save image to disk" onClick={saveToDisk} disabled={busy || saving || !size || namingBoxes.length > 0} />
-        <button type="button" disabled={busy || saving || modelSaving || restoringSelections || namingBoxes.length > 0} onClick={done}><Check size={17} />Done</button>
-        <IconButton icon={X} label="Discard edits and close image editor" onClick={discardEdits} disabled={busy || saving || modelSaving} />
-      </div>
-    </header>
-    <div className="ies-window-status" role="status">
-      {selectionSaved && <p>{selectionSaved}</p>}
-      {objectStatus && <p>{objectStatus}</p>}
-      {inheritedScan && <p>Using scan from before this edit. Boundaries may have changed; Scan image for objects updates them.</p>}
-      {modelSaving && <p>Saving model preference…</p>}
-      {(warning || layerStorageError) && <p className="ies-warning">{[warning, layerStorageError].filter(Boolean).join(" ")}</p>}
-    </div>
-    <div className="ies-workspace">
-      <div className="ies-main">
-        <div className="ies-toolbar" role="toolbar" aria-label="Drawing tools">
-          <div className="ies-segment" role="group" aria-label="Editing layer"><IconButton icon={Pencil} label="Drawing layer" active={layer === "drawing"} disabled={busy || previewOnly} onClick={() => setActiveLayer("drawing")} /><IconButton icon={Scan} label="Selection layer" active={layer === "selection"} disabled={busy || previewOnly || blank} onClick={() => setActiveLayer("selection")} /></div>
-          {tools.map(([id, Icon, label]) => <IconButton key={id} icon={Icon} label={label} active={previewOnly ? id === "hand" : tool === id} disabled={busy || (previewOnly && id !== "hand") || (layer === "selection" && ["text", "arrow"].includes(id))} onClick={() => { setTool(id); if (layer === "boxes" && id !== "hand") setLayer("drawing"); }} />)}
-          <IconButton icon={ScanSearch} label="Object Selection" active={tool === "object" && !reviewing} disabled={busy || previewOnly || blank || !size || restoringSelections} onClick={() => { setTool("object"); setLayer("selection"); setHoverObject(null); }} />
-          <IconButton icon={Boxes} label="Boxes" active={tool === "boxes" && !reviewing} disabled={busy || previewOnly || !size} onClick={activateBoxes} />
-          <div className="ies-divider" />
-          <IconButton icon={Undo2} label="Undo stroke" onClick={undo} disabled={busy || previewOnly || !history.past.length} /><IconButton icon={Redo2} label="Redo stroke" onClick={redo} disabled={busy || previewOnly || !history.future.length} />
-          <IconButton icon={Trash2} label="Clear active layer" onClick={() => commit(history.marks.filter((mark) => mark.layer !== layer))} disabled={busy || previewOnly || !history.marks.some((mark) => mark.layer === layer)} />
-        </div>
-        <div className="ies-contextbar">
-          {!showComposition && <strong>{tool === "boxes" ? "Boxes" : tool === "object" ? "Object Selection" : tools.find(([id]) => id === tool)?.[2]}</strong>}
-          {activeLayer && <span className="ies-context-target" title={activeLayer.name}>{activeLayer.name}</span>}
-          {layerTarget && <div className="ies-segment" role="group" aria-label="Layer tools">
-            <button type="button" aria-pressed={showComposition} className={showComposition ? "active" : ""} onClick={() => setMoveLayers(true)}>Move Layers</button>
-            <button type="button" aria-pressed={!showComposition} className={!showComposition ? "active" : ""} onClick={() => setMoveLayers(false)}>Edit Pixels</button>
-          </div>}
-        </div>
-        <div className="ies-stage" ref={stageRef}>
-          {layerTarget ? <div className="ies-surface ies-stack-canvas alpha-preview" style={canvasStyle}
-            onPointerDown={previewOnly ? pointerDown : undefined} onPointerMove={previewOnly ? pointerMove : undefined}
-            onPointerUp={previewOnly ? pointerUp : undefined} onPointerCancel={previewOnly ? pointerUp : undefined}>
-            <LayerStackPreview stack={layerSession} draft={stackDraft} disabled={busy || saving} zoom={zoom}
-              selectedUrls={selectedLayerUrls} onChange={transformStackLayers} showTransform={view === "result"} activeContent={showComposition ? null : imageSurface} previewUrl={showComposition ? result?.url : undefined} />
-            {showComposition && <img style={{ display: "none" }} src={base.url} alt="" onLoad={readImageSize} />}
-            {comparison}
-          </div> : imageSurface}
-          {busy && <div className="ies-progress" role="status"><LoaderCircle size={22} className="ies-spinning" /><span>{busyLabel}</span><time>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}</time></div>}
-          {!size && !error && <div className="ies-progress" role="status"><LoaderCircle className="ies-spinning" size={22} />Loading image</div>}
-          {error && <div className="ies-stage-error" role="alert">{error}</div>}
-        </div>
-        <div className="ies-viewbar">
-          <span>{displayedImageSize ? `${displayedImageSize.width} x ${displayedImageSize.height}` : ""}</span>
-          <div className="ies-review-controls"><div className="ies-segment" role="group" aria-label="Preview mode">{["original", "split", "result"].map((value) => <button type="button" key={value} className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => setView(value)}>{value === "split" ? "Compare" : value === "result" ? "Edit" : "Original"}</button>)}</div>{view === "split" && <input aria-label="Comparison split" type="range" min="0" max="100" value={split} onChange={(e) => setSplit(Number(e.target.value))} />}</div>
-          <div className="ies-zoom"><IconButton icon={Minus} label="Zoom out" onClick={() => adjustZoom(-0.25)} /><output>{Math.round(scale * zoom * 100)}%</output><IconButton icon={Plus} label="Zoom in" onClick={() => adjustZoom(0.25)} /><IconButton icon={Maximize} label="Fit image" onClick={fitImage} /></div>
-        </div>
-      </div>
-      <aside className="ies-sidebar" aria-label="Image inspector">
-        <div className="ies-inspector-header">
-          <label>Layers<select aria-label="Layers" value={layerTarget ? "stack:" + layerSession.key : resultIndex} disabled={busy || saving} onChange={event => {
+      <label inert={pixelSession ? true : undefined} className="ies-version-picker"><span>Version</span><select aria-label="Layers" value={layerTarget ? "stack:" + layerSession.key : resultIndex} disabled={busy || saving} onChange={event => {
             const value = event.target.value;
             if (value.startsWith("stack:")) {
               const version = versions.find(entry => entry.layerGroup === value.slice(6));
@@ -1126,29 +1303,98 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
               {entries.filter(({ version }) => !version.layerEdit).map(({ version, index }) => <option key={version.url + index} value={index}>Edit {index + 1}</option>)}
             </optgroup> : <option key={id} value={"stack:" + id}>{label}</option>)}
           </select></label>
-          <label title="Shared with User Preferences">Model<select aria-label="Image Editor Model" value={model} disabled={busy || saving || modelSaving}
-            onChange={event => changeModel(event.target.value)}>{imageEditModelOptions.map(option => <option key={option}>{option}</option>)}</select></label>
+      <div className="ies-header-actions">
+        <button className="ies-export-psd" type="button" aria-label="Export PSD" title="Export PSD" disabled={Boolean(pixelSession) || busy || saving || !size}
+          onClick={() => saveLayerStack("psd")}><Download size={17} /><span>Export PSD</span></button>
+        <IconButton icon={Save} label="Save image to disk" onClick={saveToDisk} disabled={Boolean(pixelSession) || busy || saving || !size || namingBoxes.length > 0} />
+        <button type="button" disabled={Boolean(pixelSession) || busy || saving || modelSaving || restoringSelections || namingBoxes.length > 0} onClick={done}><Check size={17} />Done</button>
+        <IconButton icon={X} label="Discard edits and close image editor" onClick={discardEdits} disabled={busy || saving || modelSaving} />
+      </div>
+    </header>
+    <div className="ies-window-status" role="status">
+      {selectionSaved && <p>{selectionSaved}</p>}
+      {objectStatus && <p>{objectStatus}</p>}
+      {inheritedScan && <p>Using scan from before this edit. Boundaries may have changed; Scan image for objects updates them.</p>}
+      {modelSaving && <p>Saving model preference…</p>}
+      {(warning || layerStorageError) && <p className="ies-warning">{[warning, layerStorageError].filter(Boolean).join(" ")}</p>}
+    </div>
+    <div className="ies-workspace">
+      <div className="ies-main">
+        <ImageEditToolbar current={pixelSession ? pixelSession.id : readOnlyView ? "hand" : moveLayers ? "move" : tool} selection={layer === "selection"}
+          disabled={id => busy || saving || (readOnlyView && id !== "hand") || (!size && id !== "hand")
+            || (id === "object" && (blank || restoringSelections)) || (id === "text" && (masking || layer === "selection"))}
+          choose={id => {
+            if (["crop","flipHorizontal","flipVertical","rotateClockwise","overlay","inpaint","tone"].includes(id)) return startPixelTool(id);
+            setPixelSession(null);
+            if (id === "move") return chooseMove();
+            if (id === "stamp" && !layerSession) enterLayerStack(inspectorStack, inspectorDraft);
+            if (id === "boxes") { setMoveLayers(false); setMaskTarget(""); activateBoxes(); return; }
+            chooseTool(id);
+            if (id === "object") { setMaskTarget(""); setLayer("selection"); setHoverObject(null); }
+          }}
+          undo={{ run: inlinePixels || showComposition ? () => restoreLayerHistory(false) : undo, disabled: pixelSession || busy || saving || readOnlyView || !(inlinePixels || showComposition ? layerHistory?.past.length : history.past.length) }}
+          redo={{ run: inlinePixels || showComposition ? () => restoreLayerHistory(true) : redo, disabled: pixelSession || busy || saving || readOnlyView || !(inlinePixels || showComposition ? layerHistory?.future.length : history.future.length) }}
+          clear={{ run: () => commit(history.marks.filter(mark => mark.layer !== layer)), disabled: pixelSession || busy || saving || inlinePixels || previewOnly || !history.marks.some(mark => mark.layer === layer) }} />
+        <div className={inlineRaster ? "ies-contextbar ies-inline-tool-bar" : "ies-contextbar"} style={inlineRaster ? { height: pixelSession.toolbarHeight } : undefined}>
+          <strong>{imageEditToolLabel(pixelSession?.id || (moveLayers ? "move" : tool))}</strong>
+          <div className="ies-raster-host" ref={setPixelOptions} />
+          {!pixelSession && <>
+          {!moveLayers && !readOnlyView && <div className="ies-target-tabs" aria-label="Editing target" role="group">
+            <button type="button" aria-label="Drawing layer" aria-pressed={!masking && layer === "drawing"} disabled={busy || saving} onClick={() => { setMaskTarget(""); setActiveLayer("drawing"); }}>Pixels</button>
+            <button type="button" aria-label="Selection layer" aria-pressed={layer === "selection"} disabled={busy || saving || blank} onClick={() => { setMaskTarget(""); setActiveLayer("selection"); if (tool === "stamp") setTool("pen"); }}>Selection</button>
+            {brushLayer?.maskUrl && <button type="button" aria-pressed={masking} disabled={busy || saving} onClick={() => selectMask(brushLayer.url)}>Mask</button>}
+          </div>}
+          {activeLayer && <span className="ies-context-target" title={activeLayer.name}>{activeLayer.name}</span>}
+          {moveLayers && (hasDrawing || boxes.length > 0) && <select aria-label="Move target" value={moveTarget} onChange={e => setMoveTarget(e.target.value)}>
+            <option value="layer">Selected layers</option>{hasDrawing && <option value="drawing">Drawing element</option>}{boxes.length > 0 && <option value="box">Box</option>}</select>}
+          {inlinePixels && (masking ? <select aria-label="Mask paint" value={reveal ? "reveal" : "hide"} onChange={e => setReveal(e.target.value === "reveal")}>
+            <option value="hide">Black · Hide</option><option value="reveal">White · Reveal</option></select>
+            : <button type="button" title="Alt-click or Option-click the canvas to sample" onClick={() => setSample(null)}>{sample?.url === brushLayer.url ? "Resample" : "Click a source point"}</button>)}
+          {!readOnlyView && !moveLayers && !["boxes", "object", "hand"].includes(tool) &&
+            <DrawingToolOptions tool={tool} layer={layer} size={size} inlinePixels={inlinePixels} masking={masking}
+              brushSize={brushSize} setBrushSize={setBrushSize} opacity={opacity} setOpacity={setOpacity}
+              hardness={hardness} setHardness={setHardness} aligned={aligned} setAligned={setAligned}
+              color={color} setColor={setColor} note={note} setNote={setNote} disabled={busy || saving || restoringSelections} />}
+          </>}
         </div>
+        <div className="ies-stage" ref={stageRef}>
+          {layerTarget ? <div className="ies-surface ies-stack-canvas alpha-preview" style={canvasStyle}
+            onPointerDown={previewOnly ? pointerDown : undefined} onPointerMove={previewOnly ? pointerMove : undefined}
+            onPointerUp={previewOnly ? pointerUp : undefined} onPointerCancel={previewOnly ? pointerUp : undefined}>
+            <LayerStackPreview stack={layerSession} draft={stackDraft} disabled={busy || saving} zoom={zoom}
+              selectedUrls={selectedLayerUrls} onChange={transformStackLayers} showTransform={showComposition && view === "result"} paintingMask={inlinePixels && masking} activeContent={imageSurface} previewUrl={showComposition ? result?.url : undefined} />
+            {comparison}
+          </div> : imageSurface}
+          {!inlineRaster && pixelTool}
+          {busy && <div className="ies-progress" role="status"><LoaderCircle size={22} className="ies-spinning" /><span>{busyLabel}</span><time>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}</time></div>}
+          {!size && !error && <div className="ies-progress" role="status"><LoaderCircle className="ies-spinning" size={22} />Loading image</div>}
+          {error && <div className="ies-stage-error" role="alert">{error}</div>}
+        </div>
+        <div inert={pixelSession ? true : undefined} className="ies-viewbar">
+          <span>{displayedImageSize ? `${displayedImageSize.width} x ${displayedImageSize.height}` : ""}</span>
+          <div className="ies-review-controls"><div className="ies-segment" role="group" aria-label="Preview mode">{["original", "split", "result"].map((value) => <button type="button" key={value} className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => setView(value)}>{value === "split" ? "Compare" : value === "result" ? "Edit" : "Original"}</button>)}</div>{view === "split" && <input aria-label="Comparison split" type="range" min="0" max="100" value={split} onChange={(e) => setSplit(Number(e.target.value))} />}</div>
+          <div className="ies-zoom"><IconButton icon={Minus} label="Zoom out" onClick={() => adjustZoom(-0.25)} /><output>{Math.round(scale * zoom * 100)}%</output><IconButton icon={Plus} label="Zoom in" onClick={() => adjustZoom(0.25)} /><IconButton icon={Maximize} label="Fit image" onClick={fitImage} /></div>
+        </div>
+      </div>
+      <aside inert={pixelSession && !inspectorTool ? true : undefined} className="ies-sidebar" aria-label="Image inspector">
+        {reviewing && <label className="ies-review-model" title="Shared with User Preferences">Model<select aria-label="Image Editor Model" value={model} disabled={busy || saving || modelSaving}
+            onChange={event => changeModel(event.target.value)}>{imageEditModelOptions.map(option => <option key={option}>{option}</option>)}</select></label>}
         <div className="ies-sidebar-scroll">
+        <div inert={inspectorTool || undefined}>
         {size && <LayerStackControls key={inspectorStack.key} stack={inspectorStack} draft={inspectorDraft} disabled={busy || saving}
           canUndo={Boolean(layerHistory?.past.length)} canRedo={Boolean(layerHistory?.future.length)}
           canSeparate={Boolean(layerTarget && layerProvider && size && !busy && !saving && !modelSaving && !restoringSelections)} onSeparate={separateSelectedLayer}
           onRemove={layerTarget ? removeSelectedLayers : () => {}} onUndo={() => restoreLayerHistory(false)} onRedo={() => restoreLayerHistory(true)}
           selection={layerSelection} selectedUrls={inspectorSelection}
-          onSelect={layerTarget ? selectStackLayer : url => enterLayerStack(inspectorStack, { ...inspectorDraft, selected: url })}
+          onAddLayer={addBlankLayer} onAddMask={addMask} maskTarget={masking ? maskTarget : ""} onMaskSelect={selectMask}
+          onSelect={(url, urls) => { setMaskTarget(""); if (layerTarget) selectStackLayer(url, urls); else enterLayerStack(inspectorStack, { ...inspectorDraft, selected: url }); setLayer("drawing"); if (moveLayers) setMoveTarget("layer"); }}
           onDraft={layerTarget ? changeStackDraft : next => enterLayerStack(inspectorStack, next)}
-          onTransform={layerTarget ? transformStackLayer : patch => enterLayerStack(inspectorStack, { ...inspectorDraft, layers: inspectorDraft.layers.map(entry => entry.url === inspectorDraft.selected ? { ...entry, ...patch } : entry) })} />}
-        {!reviewing && (selectionBox || hasSelection) && <section className="ies-panel-section">
-          <h3>Selection to layer</h3>
-          <button type="button" disabled={busy || saving || !size} onClick={() => addSelectionToStack()}>Add to New Layer</button>
-          {destination && <label>Destination layer<select value={destination.url} disabled={busy || saving} onChange={event => setSelectionDestination(event.target.value)}>
-            {layerDestinations.map(entry => <option key={entry.url} value={entry.url}>{entry.name}</option>)}
-          </select></label>}
-          <button type="button" disabled={busy || saving || !destination || !size} onClick={() => addSelectionToStack(destination)}>Add to Existing Layer</button>
-        </section>}
+          />}
         {!reviewing && <fieldset disabled={busy || saving || restoringSelections}>
-          <details open className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Edit Mode</summary>
+          <details open={!inlinePixels && !moveLayers} className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Generation</summary>
           <div className="ies-instructions-fields">
+          <label title="Shared with User Preferences">Model<select aria-label="Image Editor Model" value={model} disabled={busy || saving || modelSaving}
+            onChange={event => changeModel(event.target.value)}>{imageEditModelOptions.map(option => <option key={option}>{option}</option>)}</select></label>
           <div className="ies-methods" role="group" aria-label="Edit method">
             {[["edit", Brush, "Edit image"], ["sketch", Pencil, "Render sketch"], ["remove", Eraser, "Remove selected"], ...(supportsLayerSeparation ? [["layers", Layers, "Separate layers"]] : [])].map(([value, Icon, label]) => <button
               key={value} type="button" title={label} aria-pressed={mode === value} className={mode === value ? "active" : ""}
@@ -1159,6 +1405,19 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
           {mode === "sketch" && <label className="ies-checkbox"><input type="checkbox" checked={blank} onChange={(e) => { setBlank(e.target.checked); if (e.target.checked) setActiveLayer("drawing"); }} />Blank canvas</label>}
           <label>Prompt<textarea className="ies-prompt" aria-label="Edit prompt" rows={5} maxLength={16000} placeholder={layerMode ? "Name the elements to separate (optional)" : mode === "remove" ? "Additional direction (optional)" : "Describe the change..."} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
           </div></details>
+        </fieldset>}
+        {masking && <LayerMaskProperties layer={brushLayer} disabled={busy || saving} change={applyBrushPatch} save={saveBrushPixels} onError={setError}
+          remove={() => { applyBrushPatch({ maskUrl: "", maskEnabled: true }); setMaskTarget(""); }} />}
+        {!reviewing && (selectionBox || hasSelection) && <section className="ies-panel-section">
+          <h3>Selection to layer</h3>
+          <button type="button" disabled={busy || saving || !size} onClick={() => addSelectionToStack()}>Add to New Layer</button>
+          {destination && <label>Destination layer<select value={destination.url} disabled={busy || saving} onChange={event => setSelectionDestination(event.target.value)}>
+            {layerDestinations.map(entry => <option key={entry.url} value={entry.url}>{entry.name}</option>)}
+          </select></label>}
+          <button type="button" disabled={busy || saving || !destination || !size} onClick={() => addSelectionToStack(destination)}>Add to Existing Layer</button>
+        </section>}
+        {!reviewing && <fieldset disabled={busy || saving || restoringSelections}>
+
           {!layerMode && tool === "boxes" && <ImageEditBoxesPanel boxes={boxes} selectedId={selectedBoxId} onSelect={setSelectedBoxId} onCommit={commitBox} onDelete={id => commit(history.marks.filter(mark => mark.id !== id))} onUploadReference={uploadBoxReference} onSelectObject={selectBoxObject} onSaveSelection={exportBoxes} namingBoxes={namingBoxes} model={model} segmentModel={segmentModel} busy={busy || saving || typeof onAccept !== "function"} />}
           {!layerMode && tool === "object" && <section className="ies-object-controls ies-panel-section"><div className="ies-section-heading"><h3>Object selection</h3></div>
             <label>Segmentation model<select aria-label="Segmentation model" value={segmentModel} disabled={busy || saving || modelSaving}
@@ -1186,12 +1445,34 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
               <small>Scan image for objects submits a new Fal request. Your current selection is kept.</small>
             </div></details>}
           </section>}
-          {!layerMode && !["boxes", "object", "hand"].includes(tool) && <details key={tool + layer} className="ies-disclosure ies-panel-section"><summary>{layer === "selection" ? "Selection brush settings" : "Drawing tool settings"}</summary><div className="ies-section-body ies-tool-options">{layer === "drawing" && <div className="ies-color-row" aria-label="Drawing color">{imageEditColors.map((value) => <button type="button" key={value} aria-label={`Color ${value}`} title={value} aria-pressed={color === value} className={`ies-swatch ${color === value ? "active" : ""}`} style={{ background: value }} onClick={() => setColor(value)} disabled={layer === "selection"} />)}<input aria-label="Custom drawing color" type="color" value={color} onChange={(e) => setColor(e.target.value)} disabled={layer === "selection"} /></div>}
-          <label className="ies-slider">{tool === "text" ? "Text size" : "Brush size"}<output>{brushSize.toFixed(1)}</output><input aria-label="Brush size" type="range" min="0.2" max="12" step="0.2" value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} /></label>
-          {layer === "drawing" && <label className="ies-slider">Opacity<output>{opacity}%</output><input aria-label="Drawing opacity" type="range" min="10" max="100" value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} disabled={layer === "selection"} /></label>}
-          {tool === "text" && <label>Text note<textarea aria-label="Text note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
+          {!layerMode && (hasSelection || boxes.length > 0) && <details className="ies-disclosure ies-panel-section"><summary>Save selection draft</summary><div className="ies-section-body">
+            <button type="button" onClick={saveSelections} disabled={!size || blank || namingBoxes.length > 0}>Save selections and boxes</button>
+          <small>Create an Image Selection node to reuse this draft. Done applies the image edits and saves the selection draft.</small>
           </div></details>}
-          <details open className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Output</summary><div className="ies-output-grid">
+        </fieldset>}
+        {reviewing && <div className="ies-result-actions">
+          {result.layer?.description && <small>{result.layer.description}</small>}
+          {result.layer?.textRecognition?.text && <label>Recognized text<textarea readOnly value={result.layer.textRecognition.text} /></label>}
+          {versionDrafts.current[resultIndex]?.marks.some(mark => mark.layer === "boxes") && <>
+            <button type="button" disabled={busy || saving || modelSaving || !providerAvailable} onClick={() => generate(versionDrafts.current[resultIndex])}><RefreshCcw size={17} />Rerun Box Edit</button>
+            <button type="button" disabled={busy || saving} onClick={adjustBoxes}><Boxes size={17} />Adjust Boxes</button>
+            <small>Rerun starts a new generation from the original source and saved boxes, using the model selected above.</small>
+          </>}
+          {resultLayerGroup && <button type="button" disabled={busy || saving} onClick={() => accept("layers")}><Layers size={17} />Add Layers to Canvas</button>}
+          {!layerTarget && canApply && !result.layer && <button type="button" disabled={busy || saving} onClick={() => accept("apply")}><Check size={17} />Apply to Source</button>}
+          <button type="button" disabled={busy || saving} onClick={continueEditing}><Pencil size={17} />Continue Editing</button>
+          <a href={result.url} download={result.fileName}><Download size={17} />Download</a>
+        </div>}
+        </div>
+        {size && <LayerProperties stack={inspectorStack} draft={inspectorDraft} disabled={busy || saving || inspectorTool}
+          onDraft={layerTarget ? changeStackDraft : next => enterLayerStack(inspectorStack, next)}
+          onTransform={layerTarget ? transformStackLayer : patch => enterLayerStack(inspectorStack, { ...inspectorDraft, layers: inspectorDraft.layers.map(entry => entry.url === inspectorDraft.selected ? { ...entry, ...patch } : entry) })} />}
+        {inspectorTool && <details key={pixelSession.id} open className="ies-disclosure ies-panel-section ies-inspector-disclosure">
+          <summary>Tool Properties</summary>
+          <div className="ies-raster-inspector" ref={setPixelInspector} />
+        </details>}
+        {!reviewing && <fieldset disabled={busy || saving || inspectorTool || restoringSelections}>
+          <details open={!inlinePixels && !moveLayers} className="ies-disclosure ies-panel-section ies-inspector-disclosure"><summary>Output settings</summary><div className="ies-output-grid">
           {!layerMode && (imageEditUsesSelectionGuide(model) || nanoBanana3 ? <label>Resolution<select aria-label="Edit resolution" value={resolution} onChange={e => setResolution(e.target.value)}>{resolutionOptions.map(value => <option key={value}>{value}</option>)}</select></label> : <label>Quality<select aria-label="Edit quality" value={quality} onChange={(e) => setQuality(e.target.value)}>{(isIdeogram45Model(model) ? ideogram45QualityOptions : ["high", "xhigh", "max"]).map((value) => <option key={value} value={value}>{({ low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Maximum" })[value]}</option>)}</select></label>)}
           {layerMode && nanoBanana3 && <>
             <label>Requested layers<select aria-label="Requested layers" value={nanoLayerSettings.count}
@@ -1238,35 +1519,18 @@ export function ImageEditStudio({ item, workflowContext, falAvailable, kreaAvail
             </select></label>}
           </>}
           </div></details>
-          {!layerMode && <details className="ies-disclosure ies-panel-section"><summary>Save selection draft</summary><div className="ies-section-body">
-            <button type="button" onClick={saveSelections} disabled={!size || blank || namingBoxes.length > 0}>Save selections and boxes</button>
-          <small>Create an Image Selection node to reuse this draft. Done applies the image edits and saves the selection draft.</small>
-          </div></details>}
         </fieldset>}
-        {reviewing && <div className="ies-result-actions">
-          {result.layer?.description && <small>{result.layer.description}</small>}
-          {result.layer?.textRecognition?.text && <label>Recognized text<textarea readOnly value={result.layer.textRecognition.text} /></label>}
-          {versionDrafts.current[resultIndex]?.marks.some(mark => mark.layer === "boxes") && <>
-            <button type="button" disabled={busy || saving || modelSaving || !providerAvailable} onClick={() => generate(versionDrafts.current[resultIndex])}><RefreshCcw size={17} />Rerun Box Edit</button>
-            <button type="button" disabled={busy || saving} onClick={adjustBoxes}><Boxes size={17} />Adjust Boxes</button>
-            <small>Rerun starts a new generation from the original source and saved boxes, using the model selected above.</small>
-          </>}
-          {resultLayerGroup && <button type="button" disabled={busy || saving} onClick={() => accept("layers")}><Layers size={17} />Add Layers to Canvas</button>}
-          {!layerTarget && canApply && !result.layer && <button type="button" disabled={busy || saving} onClick={() => accept("apply")}><Check size={17} />Apply to Source</button>}
-          <button type="button" disabled={busy || saving} onClick={continueEditing}><Pencil size={17} />Continue Editing</button>
-          <a href={result.url} download={result.fileName}><Download size={17} />Download</a>
-        </div>}
         </div>
-        <div className="ies-run-section">
-          <small>{reviewing ? result.modelName || model : layerMode ? `${model} Layer Decomposition` : isIdeogram45Model(model) ? "Ideogram 4.5 Precise Edit" : model} <span>{resultProvider === "fal.ai" ? "Fal" : resultProvider || providerLabel}</span></small>
+        <div className="ies-run-section" inert={inspectorTool || undefined}>
+          {showGenerationActions && <small>{reviewing ? result.modelName || model : layerMode ? `${model} Layer Decomposition` : isIdeogram45Model(model) ? "Ideogram 4.5 Precise Edit" : model} <span>{resultProvider === "fal.ai" ? "Fal" : resultProvider || providerLabel}</span></small>}
           {reviewing && <button className="ies-primary" type="button" disabled={busy || saving} onClick={() => accept(layerTarget ? "apply" : "copy")}>
             {layerTarget ? <><Check size={17} />Apply to Layer</> : <><Plus size={17} />Add Image to Canvas</>}
           </button>}
-          {!reviewing && <button className="ies-primary" type="button" onClick={() => generate()} disabled={busy || saving || namingBoxes.length > 0 || modelSaving || !size || !providerAvailable || (!layerMode && (mode === "remove" ? !hasSelection : !prompt.trim() && !boxes.some(box => box.mode !== "keep") && !(mode === "sketch" && hasDrawing)))}><Brush size={17} />{busy ? "Generating..." : layerMode ? "Separate Layers" : "Generate Edit"}</button>}
+          {showGenerationActions && !reviewing && <button className="ies-primary ies-run-generation" type="button" onClick={() => generate()} disabled={busy || saving || namingBoxes.length > 0 || modelSaving || !size || !providerAvailable || (!layerMode && (mode === "remove" ? !hasSelection : !prompt.trim() && !boxes.some(box => box.mode !== "keep") && !(mode === "sketch" && hasDrawing)))}><Brush size={17} />{busy ? "Generating..." : layerMode ? "Separate Layers" : "Generate Edit"}</button>}
           {layerTarget && !reviewing && !layerMode && hasDrawing && <button type="button" disabled={busy || saving || !size}
             onClick={applyLayerDrawing}><Check size={17} />Apply Drawing to Layer</button>}
-          {!reviewing && showApiCosts && <small className="ies-cost">Variable API cost</small>}
-          {!reviewing && !providerAvailable && <p role="status" className="ies-warning">{layerMode && seedream ? "Enable an Atlas Cloud key in Settings to separate layers with Seedream 5.5." : seedream ? "Enable a Krea key in Settings to edit with Seedream 5.5." : imageEditRequiresFal(model) ? `Enable a Fal key in Settings to use ${model}.` : nanoBanana3 ? (nanoBanana3Providers.includes(nanoBanana3Provider) ? "Enable the selected Image Model provider’s key in Settings." : "Choose Fal, Google, or Krea in Settings > Model Providers > Image Model.") : "Enable Fal or Atlas Cloud in Settings to edit images."}</p>}
+          {showGenerationActions && !reviewing && showApiCosts && <small className="ies-cost">Variable API cost</small>}
+          {showGenerationActions && !reviewing && !providerAvailable && <p role="status" className="ies-warning">{layerMode && seedream ? "Enable an Atlas Cloud key in Settings to separate layers with Seedream 5.5." : seedream ? "Enable a Krea key in Settings to edit with Seedream 5.5." : imageEditRequiresFal(model) ? `Enable a Fal key in Settings to use ${model}.` : nanoBanana3 ? (nanoBanana3Providers.includes(nanoBanana3Provider) ? "Enable the selected Image Model provider’s key in Settings." : "Choose Fal, Google, or Krea in Settings > Model Providers > Image Model.") : "Enable Fal or Atlas Cloud in Settings to edit images."}</p>}
           {layerTarget && <div className="ies-stack-actions">
             <button type="button" disabled={busy || saving} onClick={() => saveLayerStack("png")}>Save composite as Image</button>
             {showComposition && <button type="button" disabled={busy || saving} onClick={() => saveLayerStack("edit")}>Edit Composite</button>}

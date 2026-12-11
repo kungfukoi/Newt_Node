@@ -13,7 +13,6 @@ test("saved editor preference opens Flux 3 in the shared model picker", async ({
     await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", fileName: "edited.png", type: "image", provider: "fal.ai", width: 640, height: 360 } } });
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
   await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue("Flux 3");
@@ -28,7 +27,7 @@ test("saved editor preference opens Flux 3 in the shared model picker", async ({
   await expect(editor.getByRole("button", { name: "Add Image to Canvas", exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await expect(page.locator(".output-lightbox img")).toHaveAttribute("src", /\/outputs\/e2e\/edited\.png$/);
+  await expect.poll(() => page.locator('[data-node-card-id="edit-source"] img').first().evaluate(image => decodeURIComponent(image.src))).toMatch(/\/outputs\/e2e\/edited\.png$/);
   expect(errors).toEqual([]);
 });
 test("Settings saves Flux 3 as the editor preference", async ({ page }, testInfo) => {

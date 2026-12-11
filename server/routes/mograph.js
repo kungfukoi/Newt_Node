@@ -1,9 +1,13 @@
+import { outputFormat, renderSize, supportedDelivery } from "../../public/mograph/output-format.mjs";
+import sharp from "sharp";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { spawn, execFile } from "node:child_process";
+import { writeFile, rename, rm, stat } from "node:fs/promises";
 import multer from "multer";
 import { createSingleSubmissionFalClient } from "../fal-single-submission.js";
 
+const runFile = promisify(execFile);
 const endpoint = "fal-ai/ltx-2.3-quality/reference-video-to-video";
 const model = "LTX 2.3 Quality";
 const multipart = multer({ storage: multer.memoryStorage(), limits: {
@@ -16,7 +20,7 @@ function lengthOfTake(value) {
   return n;
 }
 
-export async function moGraphPrice(key, n, request = fetch) {
+export async function moGraphPrice(key, n, request = fetch, format) {
   if (!key) throw Error("Select a fal credential in NewtNode Settings.");
   const response = await request("https://api.fal.ai/v1/models/pricing?endpoint_id=" + encodeURIComponent(endpoint), {
     headers: { Authorization: "Key " + key }, redirect: "error", signal: AbortSignal.timeout(15000)
@@ -25,16 +29,17 @@ export async function moGraphPrice(key, n, request = fetch) {
   const rate = Number(price?.unit_price);
   if (price?.currency !== "USD" || price.unit !== "megapixels" || !Number.isFinite(rate) || rate <= 0)
     throw Error("Could not confirm fal pricing. No render started.");
-  const units = Math.ceil(640 * 640 * lengthOfTake(n) / 1e6);
+  const {width,height} = renderSize(outputFormat(format),true);
+  const units = Math.ceil(width * height * lengthOfTake(n) / 1e6);
   return { usd: units * rate, rate, units };
 }
 
-function validatePngs(buffer, count) {
+function validatePngs(buffer, count, {width,height}) {
   let offset = 0;
   for (let i = 0; i < count; i++) {
     if (!buffer || offset + 33 > buffer.length || buffer.toString("hex", offset, offset + 8) !== "89504e470d0a1a0a"
-      || buffer.readUInt32BE(offset + 16) !== 640 || buffer.readUInt32BE(offset + 20) !== 640)
-      throw Error("Expected 640 × 640 PNG frames.");
+      || buffer.readUInt32BE(offset + 16) !== width || buffer.readUInt32BE(offset + 20) !== height)
+      throw Error(`Expected ${width} × ${height} PNG frames.`);
     offset += 8;
     while (true) {
       if (offset + 12 > buffer.length) throw Error("Incomplete motion frame.");
@@ -46,25 +51,45 @@ function validatePngs(buffer, count) {
   if (offset !== buffer.length) throw Error("Incorrect frame count.");
 }
 
-async function encode(ffmpeg, buffer, n, still = false, audioPath = "") {
-  validatePngs(buffer, still ? 1 : n);
+async function unpackPhotos(buffer, n, size) {
+  const frames = [];
+  let offset = 0;
+  for (let i = 0; i < n; i++) {
+    if (!buffer || offset + 4 > buffer.length) throw Error("Missing photographic frame.");
+    const length = buffer.readUInt32BE(offset);
+    offset += 4;
+    if (!length || offset + length > buffer.length) throw Error("Incomplete photographic frame.");
+    const frame = buffer.subarray(offset, offset + length);
+    const meta = await sharp(frame).metadata();
+    if (meta.format !== "jpeg" || meta.width !== size.width || meta.height !== size.height) throw Error("Unexpected photographic frame dimensions.");
+    frames.push(frame);
+    offset += length;
+  }
+  if (offset !== buffer.length) throw Error("Incorrect frame count.");
+  return frames;
+}
+
+async function encode(ffmpeg, buffer, n, size, still = false, audioPath = "", codec = "png") {
+  const photos = codec === "jpeg" ? await unpackPhotos(buffer, n, size) : null;
+  if (!photos) validatePngs(buffer, still ? 1 : n, size);
   return new Promise((resolve, reject) => {
     const chunks = [];
     const child = spawn(ffmpeg, ["-loglevel", "error", "-xerror", "-f", "image2pipe", "-framerate", "24",
-      "-c:v", "png", "-i", "pipe:0",
+      "-threads", "2", "-c:v", photos ? "mjpeg" : "png", "-i", "pipe:0",
       ...(audioPath ? ["-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"] : []),
       ...(still ? ["-vf", "tpad=stop_mode=clone:stop_duration=20"] : []),
       ...(audioPath ? [] : ["-frames:v", String(n)]), "-threads", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", still ? "15" : "9",
       // Delay the header for copied AAC so encoder priming doesn't stretch frame zero.
       "-preset", "veryfast", "-movflags", audioPath ? "frag_keyframe+delay_moov+default_base_moof" : "frag_keyframe+empty_moov+default_base_moof",
       "-bf", "0", "-f", "mp4", "pipe:1"
-    ], { windowsHide: true, timeout: 90000 });
+    ], { windowsHide: true, timeout: 300000 });
     child.on("error", reject);
     child.stdout.on("data", chunk => chunks.push(chunk));
     child.stderr.resume();
     child.stdin.on("error", () => {});
     child.on("close", code => code === 0 && chunks.length ? resolve(Buffer.concat(chunks)) : reject(Error("Could not encode the MoGraph video.")));
-    child.stdin.end(buffer);
+    if (photos) { for (const frame of photos) child.stdin.write(frame); child.stdin.end(); }
+    else child.stdin.end(buffer);
   });
 }
 
@@ -72,7 +97,7 @@ export function registerMoGraphRoutes(app, services) {
   app.get("/api/mograph/price", async (req, res) => {
     try {
       await services.refresh();
-      res.set("Cache-Control", "no-store").json(await moGraphPrice(services.getKey(), req.query.n));
+      res.set("Cache-Control", "no-store").json(await moGraphPrice(services.getKey(), req.query.n, fetch, req.query));
     } catch (error) { res.status(400).json({ error: error.message }); }
   });
 
@@ -87,6 +112,8 @@ export function registerMoGraphRoutes(app, services) {
       const n = audioCopy ? null : lengthOfTake(body.n);
       if (!["Control", "Rig", "Overlay", "fal", "Soundtrack", "OpenEyes"].includes(mode)) throw Error("Unknown MoGraph output.");
       const paid = mode === "fal";
+      const format = outputFormat(body);
+      let size = renderSize(format, paid);
       const prompt = paid ? String(body.prompt || "").trim() : "";
       if (Array.isArray(body.soundtrackUrl) || (audioCopy && !body.soundtrackUrl)) throw Error("Select one output audio track.");
       // Validate locally before charging for a provider render. Never send audio to fal.
@@ -97,13 +124,14 @@ export function registerMoGraphRoutes(app, services) {
         if (audio) throw Error("Open eyes preserves the existing soundtrack.");
         eyeSource = await services.resolveAsset(body.sourceVideoUrl);
         const meta = await services.probeVideoFile(eyeSource.filePath, { countFrames: true });
-        if (meta.width !== 640 || meta.height !== 640 || meta.fps !== 24 || meta.num_frames !== n)
-          throw Error("Choose a 640 × 640 MoGraph result at 24 fps.");
+        if (!supportedDelivery(meta.width,meta.height) || meta.fps !== 24 || meta.num_frames !== n)
+          throw Error("Choose a supported Face Director result at 24 fps.");
+        size = { width:meta.width, height:meta.height };
         keepAudio = !!(await services.probeMedia(eyeSource.filePath)).hasAudio;
       }
       const soundtrack = keepAudio ? "Original audio" : audio ? String(body.soundtrackName || audio.fileName || "Audio").slice(0, 160) : "";
       const label = eyeCopy ? "Open eyes" : paid ? model : mode === "Control" ? "Control map" : mode;
-      const guide = audioCopy ? null : await encode(services.ffmpeg, req.files?.frames?.[0]?.buffer, n, false, keepAudio ? eyeSource.filePath : "");
+      const guide = audioCopy ? null : await encode(services.ffmpeg, req.files?.frames?.[0]?.buffer, n, size, false, keepAudio ? eyeSource.filePath : "", body.frameCodec);
       let target, cost, remoteVideo, source;
       if (audioCopy) {
         source = await services.resolveAsset(body.sourceVideoUrl);
@@ -112,14 +140,14 @@ export function registerMoGraphRoutes(app, services) {
         if (source.filePath === target.filePath) throw Error("Choose a different output filename to preserve the original.");
       } else if (paid) {
         const limit = Number(body.approved);
-        if (!prompt || !(limit > 0 && limit < 0.30)) throw Error("Confirm a fal estimate under $0.30 first.");
+        if (!prompt || (!Number.isFinite(limit) || limit <= 0)) throw Error("A current fal estimate and a prompt are required.");
         await services.refresh();
         const credentials = services.getKey();
-        const { usd, rate, units } = await moGraphPrice(credentials, n);
+        const { usd, rate, units } = await moGraphPrice(credentials, n, fetch, format);
         if (usd > limit) throw Error("The price changed. No render started.");
         const client = createSingleSubmissionFalClient({ credentials, endpoint, model });
         const image = req.files.image?.[0]?.buffer;
-        const still = await encode(services.ffmpeg, image, n, true);
+        const still = await encode(services.ffmpeg, image, n, size, true);
         const upload = (bytes, name, type) => client.storage.upload(new File([bytes], name, { type }));
         const [image_url, control_video_url, video_url] = await Promise.all([upload(image, "portrait.png", "image/png"),
           upload(guide, "guide.mp4", "video/mp4"), upload(still, "source.mp4", "video/mp4")]);
@@ -127,7 +155,7 @@ export function registerMoGraphRoutes(app, services) {
         submitted = true;
         const job = await client.queue.submit(endpoint, { input: {
           video_url, image_url, control_video_url, prompt, skip_control_preprocess: true, preserve_original_video: false,
-          video_strength: 0.85, seed: 71453, resolution: "auto", frames_per_second: 24, num_frames: n, generate_audio: false,
+          video_strength: 0.85, seed: 71453, resolution: size, frames_per_second: 24, num_frames: n, generate_audio: false,
           enable_prompt_expansion: false, enable_safety_checker: true, num_inference_steps: 15
         } });
         requestId = job.request_id;
@@ -136,8 +164,20 @@ export function registerMoGraphRoutes(app, services) {
         remoteVideo = result.data?.video?.url;
         if (!remoteVideo?.startsWith("https://")) throw Error("fal returned no video.");
         target = await services.downloadVideo(req, remoteVideo, "mograph", { extension: ".mp4" });
+        const delivered = await services.probeVideoFile(target.filePath);
+        if (size.width !== format.width || size.height !== format.height || delivered.width !== format.width || delivered.height !== format.height) {
+          const temp = target.filePath + "." + randomUUID() + ".mp4";
+          try {
+            await runFile(services.ffmpeg, ["-loglevel","error","-i",target.filePath,"-vf",
+              `scale=${size.width}:${size.height},crop=${format.width}:${format.height},setsar=1`,
+              "-c:v","libx264","-pix_fmt","yuv420p","-crf","15","-preset","veryfast","-an","-movflags","+faststart",temp],
+              {windowsHide:true, timeout:180000});
+            await rename(temp, target.filePath);
+            target.bytes = (await stat(target.filePath)).size;
+          } finally { await rm(temp, {force:true}); }
+        }
         cost = services.estimateFalVideoUtilityCost({ endpoint, amountUsd: usd, unitRateUsd: rate, units,
-          unit: "megapixel", pricingBasis: "640 × 640 frames", pricingSource: "fal-pricing-api" });
+          unit: "megapixel", pricingBasis: `${size.width} × ${size.height} frames`, pricingSource: "fal-pricing-api" });
       } else {
         target = await services.createTarget(body);
         if (eyeCopy && target.filePath === eyeSource.filePath) throw Error("Choose a different output filename to preserve the original.");

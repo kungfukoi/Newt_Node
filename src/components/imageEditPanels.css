@@ -1,0 +1,102 @@
+/* Workspace chrome. Canvas coordinates and media retain their own sizing. */
+.image-edit-studio {
+  --ies-control-height: 25px;
+  --ies-rule: #393b3e;
+  --ies-ink: #e1e3e6;
+  --ies-muted: #b0b3b8;
+  --ies-yellow: #ddc631;
+  --ies-accent: #94bce1;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.image-edit-studio .ies-header { flex-basis: 37px; padding: 0 10px; }
+.image-edit-studio .ies-header strong { font-size: 13px; }
+.image-edit-studio .ies-header-actions { gap: 4px; }
+.image-edit-studio .ies-header-actions button,
+.image-edit-studio .ies-viewbar button,
+.image-edit-studio .ies-sidebar button:not(.ies-layer-resize):not(.ies-swatch) {
+  min-height: var(--ies-control-height); border-radius: 4px; padding: 3px 7px;
+  font-size: 11.5px; line-height: 1.25; gap: 5px;
+}
+.image-edit-studio :is(.ies-header-actions,.ies-methods,.ies-run-section,.ies-viewbar) button > svg {
+  width: 15px; height: 15px; flex-shrink: 0;
+}
+.image-edit-studio .ies-toolbar { gap: 2px; padding: 4px; }
+.image-edit-studio .ies-toolbar .ies-icon {
+  width: 28px; height: 28px; min-height: 28px; flex-basis: 28px;
+  padding: 0; background: transparent; border-color: transparent; border-radius: 4px;
+}
+.image-edit-studio .ies-toolbar .ies-icon.active,
+.image-edit-studio .ies-methods button.active { background: #34495c; color: #e4f2ff; border-color: #4a6379; }
+.image-edit-studio .ies-toolbar .ies-divider { margin: 2px 0; }
+.image-edit-studio .ies-contextbar { min-height: 31px; padding: 3px 8px; }
+.image-edit-studio .ies-viewbar { min-height: 35px; padding: 4px 8px; }
+.image-edit-studio .ies-viewbar .ies-icon { width: 25px; height: 25px; padding: 3px; }
+.image-edit-studio .ies-sidebar-scroll { padding: 0 9px 8px; }
+.image-edit-studio .ies-sidebar .ies-panel-section { padding: 7px 0; }
+.image-edit-studio .ies-sidebar .ies-disclosure { padding: 0; border-color: var(--ies-rule); }
+.image-edit-studio .ies-sidebar summary {
+  padding: 6px 0; line-height: 16px; min-height: 26px; color: var(--ies-yellow); font-size: 12px; font-weight: 600;
+}
+.image-edit-studio .ies-sidebar :is(h2,h3,h4) { margin: 0; color: var(--ies-yellow); font-size: 12px; font-weight: 600; }
+.image-edit-studio .ies-sidebar label { min-width: 0; font-size: 11.5px; color: var(--ies-muted); }
+.image-edit-studio .ies-sidebar :is(select,input[type="text"],input[type="number"],textarea) {
+  min-height: var(--ies-control-height); padding: 3px 6px; border-radius: 3px; font-size: 12px;
+}
+.image-edit-studio .ies-sidebar .ies-prompt { height: 64px; min-height: 44px; }
+.image-edit-studio .ies-section-body,
+.image-edit-studio .ies-transform-fields,
+.image-edit-studio .ies-instructions-fields,
+.image-edit-studio .ies-output-grid { padding: 4px 0 6px; gap: 6px; }
+.image-edit-studio .ies-sidebar :is(.ies-slider,.ies-layer-slider) {
+  display: grid; grid-template-columns: minmax(62px,auto) minmax(50px,1fr) 44px;
+  align-items: center; min-height: 23px; column-gap: 7px; row-gap: 0;
+}
+.image-edit-studio .ies-sidebar :is(.ies-slider,.ies-layer-slider) > input[type="range"] {
+  grid-column: 2; grid-row: 1; width: 100%; min-width: 0; height: 18px; padding: 0; margin: 0; accent-color: var(--ies-accent);
+}
+.image-edit-studio .ies-sidebar :is(.ies-slider,.ies-layer-slider) > output {
+  grid-column: 3; grid-row: 1; text-align: right; color: var(--ies-ink); font-variant-numeric: tabular-nums;
+}
+.image-edit-studio .ies-methods { gap: 3px; }
+.image-edit-studio .ies-sidebar .ies-methods button { min-height: 25px; padding: 3px 6px; }
+.image-edit-studio .ies-sidebar .ies-layer-history { gap: 2px; }
+.image-edit-studio .ies-sidebar .ies-layer-history button { min-height: 23px; width: 23px; padding: 2px; }
+.image-edit-studio .ies-sidebar .ies-layer-list button { padding: 2px 4px; }
+.image-edit-studio .ies-sidebar .ies-run-section { padding: 6px 9px; gap: 4px; }
+.image-edit-studio .ies-run-section .ies-primary { background: #34495c; border-color: #4a6379; color: #edf5fd; font-weight: 600; }
+.image-edit-studio .ies-run-section .ies-primary:hover:not(:disabled) { background: #415d76; }
+.image-edit-studio .ies-run-section small { font-size: 11px; }
+@media (min-width:761px) {
+  .image-edit-studio .ies-main { grid-template-columns: 38px minmax(0,1fr); }
+  .image-edit-studio .ies-workspace { grid-template-columns:minmax(0,1fr) clamp(266px,24vw,312px); }
+}
+@media (max-width:600px) {
+  .image-edit-studio .ies-header { padding: 0 5px; gap: 3px; }
+  .image-edit-studio .ies-header-actions { gap: 2px; }
+  .image-edit-studio .ies-header-actions button { padding: 3px 5px; }
+}
+.image-edit-studio .ies-sidebar .ies-layer-history button:not(.ies-layer-resize):not(.ies-swatch) { padding: 0; }
+.image-edit-studio .ies-layer-history svg { width: 14px; height: 14px; flex: none; }
+.image-edit-studio .ies-sidebar .ies-mask-properties label { flex-direction: row; white-space: nowrap; }
+.image-edit-studio .ies-mask-properties input[type="checkbox"] { width: 13px; min-height: 13px; height: 13px; padding: 0; margin: 0; }
+.image-edit-studio .ies-run-section .ies-run-generation:enabled {
+  color: #18170e; background: var(--ies-yellow); border-color: var(--ies-yellow);
+}
+.image-edit-studio .ies-run-section .ies-run-generation:enabled:hover { background: #eed64a; }
+.image-edit-studio .ies-contextbar .ies-drawing-options {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 3px 9px;
+  min-width: 0; max-width: 100%; margin: 0; padding: 0; border: 0;
+  font-size: 11px; color: var(--ies-muted);
+}
+.ies-drawing-options label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.ies-drawing-options input[type="range"] { width: clamp(42px,4vw,60px); height: 18px; margin: 0; accent-color: var(--ies-accent); }
+.ies-drawing-options output { min-width: 29px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ies-ink); }
+.ies-drawing-options .ies-color-row { gap: 3px; flex-wrap: nowrap; }
+.image-edit-studio .ies-drawing-options .ies-swatch { flex: none; width: 14px; height: 14px; min-height: 14px; padding: 0; }
+.ies-drawing-options .ies-color-row input { width: 20px; height: 20px; }
+.ies-drawing-options textarea { width: 96px; height: 22px; resize: none; border: 1px solid #505256; border-radius: 3px; background: #232426; color: var(--ies-ink); }
+.image-edit-studio .ies-drawing-options input[type="checkbox"] { margin: 0; }
+@media (max-width:760px) {
+  .image-edit-studio .ies-contextbar .ies-drawing-options { flex-basis: 100%; }
+}

@@ -1,3 +1,6 @@
+import { videoOutpaintRatios } from "../src/videoOutpaint.js";
+import { outpaintRatio } from "../src/videoOutpaintFrame.js";
+
 export function suppliedCanvasGeometry(metadata, output, log) {
   const bounds = [...String(log).matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].map(m => m.slice(1).map(Number))
     .filter(([w, h, x, y]) => w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= metadata.width && y + h <= metadata.height);
@@ -17,7 +20,7 @@ export function suppliedCanvasGeometry(metadata, output, log) {
 
 export function suppliedCanvasRatio(metadata) {
   const ratio = metadata.width / metadata.height;
-  const match = [["9:16", 9 / 16], ["16:9", 16 / 9], ["1:1", 1]].find(([, value]) => Math.abs(ratio / value - 1) < 0.02);
-  if (!match) throw new Error("Supplied canvas must be 9:16, 16:9, or square. Its framing is preserved; reformat it before connecting.");
-  return match[0];
+  const match = videoOutpaintRatios.find(value => Math.abs(ratio / outpaintRatio(value) - 1) < 0.02);
+  if (!match) throw new Error(`Reformat the supplied canvas to one of these ratios before connecting it: ${videoOutpaintRatios.join(", ")}.`);
+  return match;
 }

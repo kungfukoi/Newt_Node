@@ -1,9 +1,13 @@
 import React from "react";
-import { ChevronDown, ChevronRight, Eye, EyeOff, Folder, FolderPlus, Layers, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { layerMaskStyle } from "../rasterLayerMask.js";
+import { SquarePlus, CircleDot, ChevronDown, ChevronRight, Eye, EyeOff, Folder, FolderPlus, Layers, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { nodeApi } from "../api/newtApi.js";
 import { downloadImageEdit } from "../imageEditSave.js";
 import { appendWorkflowContextFormFields } from "../workflowContext.js";
 import { drawObjectMask } from "../objectSelection.js";
+
+const blendModes = { normal: "Normal", multiply: "Multiply", screen: "Screen", overlay: "Overlay", "soft-light": "Soft Light", darken: "Darken", lighten: "Lighten" };
+const layerBlend = layer => Object.hasOwn(blendModes, layer.blendMode) ? layer.blendMode : "normal";
 
 function initialLayers(items, width, height) {
   return [...items].sort((a, b) => a.layer.index - b.layer.index).map(item => {
@@ -63,6 +67,25 @@ export function isLayerVisible(layer, folders = []) {
   return layer.visible && !folders.some(folder => folder.id === layer.folderId && folder.visible === false);
 }
 
+function maskedLayerPixels(image, mask) {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext("2d");
+  context.drawImage(mask, 0, 0, canvas.width, canvas.height);
+  const plane = context.getImageData(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < plane.data.length; i += 4) plane.data[i + 3] = plane.data[i];
+  context.putImageData(plane, 0, 0);
+  context.globalCompositeOperation = "source-in";
+  context.drawImage(image, 0, 0);
+  return canvas;
+}
+
+export async function renderMaskedLayer(sourceUrl, maskUrl) {
+  const [image, mask] = await Promise.all([decodeLayerImage(sourceUrl), decodeLayerImage(maskUrl)]);
+  return maskedLayerPixels(image, mask);
+}
+
 async function renderLayers(layers, width, height, includeLayers, folders) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -81,7 +104,12 @@ async function renderLayers(layers, width, height, includeLayers, folders) {
     await image.decode().catch(() => { throw new Error("Could not load " + name + "."); });
     const opacity = layer.opacity / 100;
     const geometry = layerGeometry(layer);
-    if (visible) drawLayer(context, image, geometry, 0, 0, opacity);
+    const mask = layer.maskUrl && (includeLayers || layer.maskEnabled !== false) ? await decodeLayerImage(layer.maskUrl) : null;
+    const blend = layerBlend(layer);
+    if (visible) {
+      context.globalCompositeOperation = blend === "normal" ? "source-over" : blend;
+      drawLayer(context, mask && layer.maskEnabled !== false ? maskedLayerPixels(image, mask) : image, geometry, 0, 0, opacity);
+    }
     if (includeLayers) {
       const { x, y, width, height, angle } = geometry;
       const cos = Math.abs(Math.cos(angle));
@@ -96,7 +124,18 @@ async function renderLayers(layers, width, height, includeLayers, folders) {
       const layerContext = pixels.getContext("2d");
       if (!layerContext) throw new Error("Could not render " + name + ".");
       drawLayer(layerContext, image, geometry, left, top);
-      children.push({ name, left, top, opacity, hidden: !layer.visible, canvas: pixels });
+      const record = { name, left, top, opacity, blendMode: blend.replace("-", " "), hidden: !layer.visible, canvas: pixels };
+      if (mask) {
+        const plane = document.createElement("canvas");
+        plane.width = pixels.width;
+        plane.height = pixels.height;
+        const maskContext = plane.getContext("2d");
+        maskContext.fillStyle = "white";
+        maskContext.fillRect(0, 0, plane.width, plane.height);
+        drawLayer(maskContext, mask, geometry, left, top);
+        record.mask = { canvas: plane, left, top, defaultColor: 255, disabled: layer.maskEnabled === false };
+      }
+      children.push(record);
     }
   }
   return { width, height, canvas, children };
@@ -152,7 +191,7 @@ async function decodeLayerImage(url) {
   return image;
 }
 
-export async function extractLayerSelection(sourceUrl, size, selection, box) {
+export async function extractLayerSelection(sourceUrl, size, selection, box, lift = false, maskUrl = "") {
   const canvas = document.createElement("canvas");
   const { width, height } = size;
   canvas.width = width; canvas.height = height;
@@ -166,8 +205,19 @@ export async function extractLayerSelection(sourceUrl, size, selection, box) {
     const region = box.source;
     context.fillRect((region.x - region.w / 2) * width, (region.y - region.h / 2) * height, region.w * width, region.h * height);
   }
+  const image = await decodeLayerImage(sourceUrl);
+  let remainder;
+  if (lift) {
+    remainder = document.createElement("canvas");
+    remainder.width = width;
+    remainder.height = height;
+    const pixels = remainder.getContext("2d");
+    pixels.drawImage(image, 0, 0, width, height);
+    pixels.globalCompositeOperation = "destination-out";
+    pixels.drawImage(canvas, 0, 0);
+  }
   context.globalCompositeOperation = "source-in";
-  context.drawImage(await decodeLayerImage(sourceUrl), 0, 0, width, height);
+  context.drawImage(maskUrl ? maskedLayerPixels(image, await decodeLayerImage(maskUrl)) : image, 0, 0, width, height);
   const { data } = context.getImageData(0, 0, width, height);
   let left = width, top = height, right = 0, bottom = 0;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -176,10 +226,10 @@ export async function extractLayerSelection(sourceUrl, size, selection, box) {
     right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);
   }
   if (right <= left || bottom <= top) throw new Error("The selection contains no visible pixels.");
-  return { canvas, bounds: { left, top, right, bottom } };
+  return { canvas, remainder, bounds: { left, top, right, bottom } };
 }
 
-function layerGeometryForBounds(layer, { left, top, right, bottom }, pixelWidth, pixelHeight) {
+export function layerGeometryForBounds(layer, { left, top, right, bottom }, pixelWidth, pixelHeight) {
   const sx = layer.width / pixelWidth, sy = layer.height / pixelHeight;
   const width = (right - left) * sx, height = (bottom - top) * sy;
   const dx = ((left + right) / 2 - pixelWidth / 2) * sx * layer.scale / 100;
@@ -349,7 +399,7 @@ function transformLayerSelection(layers, frame, { dx = 0, dy = 0, ratio = 1, rot
   }));
 }
 
-export function LayerStackPreview({ stack, draft, selectedUrls, disabled, onChange, activeContent, zoom, previewUrl, showTransform }) {
+export function LayerStackPreview({ stack, draft, selectedUrls, disabled, onChange, activeContent, paintingMask, zoom, previewUrl, showTransform }) {
   const { width, height } = compositionSize(stack.items, stack.sourceSize, stack.canvasSize);
   const surface = React.useRef(null);
   const drag = React.useRef(null);
@@ -357,6 +407,7 @@ export function LayerStackPreview({ stack, draft, selectedUrls, disabled, onChan
   const selectedLayers = draft.layers.filter(layer => selectedUrls.has(layer.url));
   const frame = layerSelectionFrame(selectedLayers, active);
   const style = layer => ({
+    mixBlendMode: layerBlend(layer),
     left: layer.x / width * 100 + "%", top: layer.y / height * 100 + "%",
     width: layer.width / width * 100 + "%", height: layer.height / height * 100 + "%",
     transform: `rotate(${layer.rotation}deg) scale(${layer.scale / 100})`,
@@ -406,11 +457,11 @@ export function LayerStackPreview({ stack, draft, selectedUrls, disabled, onChan
     <div className="ies-layer-pixels">{draft.layers.map(layer => {
       const visible = isLayerVisible(layer, draft.folders);
       return layer.url === draft.selected && activeContent
-        ? <div className="ies-layer-active" key={layer.url} style={{ ...style(layer), opacity: visible ? layer.opacity / 100 : 0 }} inert={!visible || undefined}>{activeContent}</div>
+        ? <div className="ies-layer-active" data-selected={selectedUrls.has(layer.url) || undefined} key={layer.url} style={{ ...style(layer), ...(paintingMask ? {} : layerMaskStyle(layer)), opacity: visible ? layer.opacity / 100 : 0 }} inert={!visible || undefined}>{activeContent}</div>
         : visible && <img key={layer.url} src={(layer.url === draft.selected && previewUrl) || layer.replacement?.url || layer.url}
-          alt="" draggable={false} data-selected={selectedUrls.has(layer.url) || undefined} style={{ ...style(layer), opacity: layer.opacity / 100 }} />;
+          alt="" draggable={false} data-selected={selectedUrls.has(layer.url) || undefined} style={{ ...style(layer), ...layerMaskStyle(layer), opacity: layer.opacity / 100 }} />;
     })}</div>
-    {showTransform && !activeContent && selectedLayers.some(layer => isLayerVisible(layer, draft.folders)) && <div className="ies-layer-selection" role="group" aria-label={selectedLayers.length > 1 ? "Selected layers transform" : "Layer transform"}
+    {showTransform && selectedLayers.some(layer => isLayerVisible(layer, draft.folders)) && <div className="ies-layer-selection" role="group" aria-label={selectedLayers.length > 1 ? "Selected layers transform" : "Layer transform"}
       style={{ ...style(frame), "--ies-handle-scale": 100 / (frame.scale * zoom) }}
       onPointerDown={startTransform} onPointerMove={updateTransform} onLostPointerCapture={() => { drag.current = null; }}>
       {["Top left", "Top right", "Bottom left", "Bottom right"].map((corner, index) =>
@@ -443,8 +494,18 @@ function layerBlocks(layers, folders) {
   return [...blocks, ...folders.filter(folder => !grouped.has(folder.id)).map(folder => ({ folder, layers: [] }))];
 }
 
-export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, canSeparate, onSeparate, onRemove, onUndo, onRedo, selection, selectedUrls, onSelect, onDraft, onTransform }) {
-  const { width, height } = compositionSize(stack.items, stack.sourceSize, stack.canvasSize);
+function moveLayerInDraft(draft, url, folderId, targetUrl, above) {
+  const { layers, folders = [] } = draft;
+  const moving = layers.find(layer => layer.url === url);
+  if (!moving || url === targetUrl || (!targetUrl && (moving.folderId || "") === folderId)) return draft;
+  const next = layers.filter(layer => layer !== moving);
+  const last = folderId ? next.findLastIndex(layer => layer.folderId === folderId) : -1;
+  const index = targetUrl ? next.findIndex(layer => layer.url === targetUrl) + Number(above) : last < 0 ? next.length : last + 1;
+  next.splice(index, 0, { ...moving, folderId: folderId || undefined });
+  return { ...draft, layers: next, folders: folders.map(folder => folder.id === folderId ? { ...folder, collapsed: false } : folder) };
+}
+
+export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, canSeparate, onSeparate, onRemove, onUndo, onRedo, maskTarget, onMaskSelect, onAddMask, onAddLayer, selection, selectedUrls, onSelect, onDraft }) {
   const { layers, selected, folders = [] } = draft;
   const blocks = layerBlocks(layers, folders);
   const selectionAnchor = React.useRef(null);
@@ -462,7 +523,6 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
   const active = layers[activeIndex];
   const activeBlockIndex = blocks.findIndex(block => block.layers.includes(active));
   const activeBlock = blocks[activeBlockIndex];
-  const metadata = stack.items.find(item => item.url === active.url)?.layer;
   const change = (url, patch) => onDraft({ ...draft, layers: layers.map(layer => layer.url === url ? { ...layer, ...patch } : layer) });
   const name = layer => layer.name.trim() || stack.items.find(item => item.url === layer.url)?.label || "Layer";
 
@@ -489,13 +549,8 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
     onDraft({ ...draft, folders: folders.map(folder => folder.id === id ? { ...folder, ...patch } : folder) });
   }
   function moveLayer(url, folderId, targetUrl, above) {
-    const moving = layers.find(layer => layer.url === url);
-    if (!moving || url === targetUrl || (!targetUrl && (moving.folderId || "") === folderId)) return;
-    const next = layers.filter(layer => layer !== moving);
-    const last = folderId ? next.findLastIndex(layer => layer.folderId === folderId) : -1;
-    const index = targetUrl ? next.findIndex(layer => layer.url === targetUrl) + Number(above) : last < 0 ? next.length : last + 1;
-    next.splice(index, 0, { ...moving, folderId: folderId || undefined });
-    onDraft({ ...draft, layers: next, folders: folders.map(folder => folder.id === folderId ? { ...folder, collapsed: false } : folder) });
+    const next = moveLayerInDraft(draft, url, folderId, targetUrl, above);
+    if (next !== draft) onDraft(next);
   }
   function commitRename() {
     if (rename?.name.trim()) {
@@ -567,7 +622,7 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
       <button type="button" aria-label={"Show " + name(layer)} aria-pressed={layer.visible} disabled={disabled}
         onClick={() => change(layer.url, { visible: !layer.visible })}>{layer.visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
       {rename?.id === layer.url ? renameInput("Rename layer") : <button className="ies-layer-row-name" type="button" title="Drag to reorder · Double-click to rename"
-        aria-pressed={selectedUrls.has(layer.url)} data-active={selected === layer.url} disabled={disabled} draggable={!disabled} onClick={event => selectLayer(event, layer.url)}
+        aria-pressed={selectedUrls.has(layer.url)} data-active={selected === layer.url && maskTarget !== layer.url} disabled={disabled} draggable={!disabled} onClick={event => selectLayer(event, layer.url)}
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onKeyDown={event => {
           if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key) || selected !== layer.url) return;
           event.preventDefault(); event.stopPropagation();
@@ -582,6 +637,9 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
         onDoubleClick={() => setRename({ id: layer.url, name: name(layer) })}>
         <img src={layer.replacement?.url || layer.url} alt="" draggable={false} /><span>{name(layer)}</span>
       </button>}
+      {layer.maskUrl && <button type="button" className="ies-mask-thumb" aria-label={"Mask for " + name(layer)} title={"Edit mask for " + name(layer)}
+        aria-pressed={selected === layer.url && maskTarget === layer.url} data-muted={layer.maskEnabled === false} disabled={disabled}
+        onClick={() => onMaskSelect(layer.url)}><img src={layer.maskUrl} alt="" draggable={false} /></button>}
     </div>;
   }
   function resizeList(height) {
@@ -611,6 +669,8 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
       <h3>Layer stack <span>{layers.length}</span></h3>
       <div className="ies-layer-history" role="group" aria-label="Layer stack actions">
         <button type="button" title="Separate selected layer" aria-label="Separate Selected Layer" disabled={!canSeparate} onClick={onSeparate}><Layers size={14} /></button>
+        <button type="button" title="Add transparent layer" aria-label="Add layer" disabled={disabled} onClick={onAddLayer}><SquarePlus size={15} /></button>
+        <button type="button" title="Add layer mask" aria-label="Add layer mask" disabled={disabled || Boolean(active.maskUrl)} onClick={onAddMask}><CircleDot size={15} /></button>
         <button type="button" title="New layer folder" aria-label="New layer folder" disabled={disabled} onClick={() => {
           const id = crypto.randomUUID();
           const names = new Set(folders.map(folder => folder.name));
@@ -684,26 +744,36 @@ export function LayerStackControls({ stack, draft, disabled, canUndo, canRedo, c
         if (next === "auto") setListHeight(next);
         else resizeList(next);
       }}><span /></button>
-    <details className="ies-disclosure">
+  </section>;
+}
+
+export function LayerProperties({ stack, draft, disabled, onDraft, onTransform }) {
+  const { width, height } = compositionSize(stack.items, stack.sourceSize, stack.canvasSize);
+  const { layers, selected, folders = [] } = draft;
+  const active = layers.find(layer => layer.url === selected);
+  const item = stack.items.find(entry => entry.url === selected);
+  return <details className="ies-layer-controls ies-disclosure ies-panel-section">
       <summary>Layer properties</summary>
       <fieldset className="ies-transform-fields" disabled={disabled}>
-      <p className="ies-layer-property-name">{name(active)}</p>
-      {folders.length > 0 && <label className="ies-layer-folder-field">Folder<select value={active.folderId || ""} onChange={event => moveLayer(active.url, event.target.value)}>
+      <p className="ies-layer-property-name">{active.name.trim() || item?.label || "Layer"}</p>
+      {folders.length > 0 && <label className="ies-layer-folder-field">Folder<select value={active.folderId || ""} onChange={event => onDraft(moveLayerInDraft(draft, active.url, event.target.value))}>
         <option value="">No folder</option>
         {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
       </select></label>}
+      <label className="ies-layer-folder-field">Blend<select aria-label="Layer blend mode" value={layerBlend(active)} onChange={e => onTransform({ blendMode: e.target.value })}>
+        {Object.entries(blendModes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
       <LayerSlider label="Opacity" unit="%" value={active.opacity} min={0} max={100} onChange={(opacity, gesture) => onTransform({ opacity }, gesture)} />
       <LayerSlider label="Position X" unit=" px" value={active.x} min={-width} max={2 * width} onChange={(x, gesture) => onTransform({ x }, gesture)} />
       <LayerSlider label="Position Y" unit=" px" value={active.y} min={-height} max={2 * height} onChange={(y, gesture) => onTransform({ y }, gesture)} />
       <LayerSlider label="Scale" unit="%" value={active.scale} min={1} max={400} onChange={(scale, gesture) => onTransform({ scale }, gesture)} />
       <LayerSlider label="Rotation" unit="°" value={active.rotation} min={-180} max={180} onChange={(rotation, gesture) => onTransform({ rotation }, gesture)} />
-      {metadata?.textRecognition?.text && <label className="ies-layer-ocr">Recognized text<textarea readOnly rows={1} value={metadata.textRecognition.text} /></label>}
+      {item?.layer?.textRecognition?.text && <label className="ies-layer-ocr">Recognized text<textarea readOnly rows={1} value={item.layer.textRecognition.text} /></label>}
       <button type="button" className="ies-reset-layers" onClick={() => {
         const initial = initializeLayerStack({ ...stack, selected });
         const byUrl = new Map(initial.layers.map(layer => [layer.url, layer]));
-        onDraft({ ...draft, layers: layers.map(layer => ({ ...byUrl.get(layer.url), folderId: layer.folderId, replacement: layer.replacement })) });
+        onDraft({ ...draft, layers: layers.map(layer => ({ ...byUrl.get(layer.url), folderId: layer.folderId, replacement: layer.replacement, blendMode: layer.blendMode, maskUrl: layer.maskUrl, maskEnabled: layer.maskEnabled })) });
       }}>Reset layer layout</button>
       </fieldset>
-    </details>
-  </section>;
+    </details>;
 }

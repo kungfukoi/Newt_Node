@@ -22,6 +22,13 @@ test("outpaint reference roles persist and color refinishing uses retained raw w
   await page.route("**/api/health", route => route.fulfill({ json: { ok: true, routes: { videoOutpaintMatching: true, videoOutpaintConsistency: true } } }));
   const node = page.locator('[data-node-card-id="outpaint"]');
   await expect(node.getByText("Reuse the same reference image nodes", { exact: false })).toHaveCount(0);
+  const imageInputs = node.locator("summary").filter({ hasText: /^Image Inputs$/ });
+  const compactPorts = node.getByRole("group", { name: "Image input ports" });
+  await expect(node.getByLabel("Outpaint image 1 name")).toBeHidden();
+  for (const id of ["referenceImageIn", "outpaintImage2In", "outpaintImage3In"]) {
+    await expect(compactPorts.locator(`[data-port-id="${id}"]`)).toBeVisible();
+  }
+  await imageInputs.click();
   for (let i = 1; i <= 3; i++) await expect(node.getByLabel(`Outpaint image ${i} name`)).toBeVisible();
   await expect(node.locator('[data-port-id="referenceImageIn"]')).toHaveCount(1);
   await expect(node.locator('[data-port-id="outpaintImage2In"]')).toHaveCount(1);
@@ -30,6 +37,9 @@ test("outpaint reference roles persist and color refinishing uses retained raw w
   await expect(node.getByLabel("Outpaint image 2 name")).toHaveValue("clothes.png");
   await node.getByLabel("Outpaint image 1 role").selectOption("environment");
   await node.getByLabel("Outpaint image 2 role").selectOption("wardrobe");
+  await imageInputs.press("Enter");
+  await expect(node.getByLabel("Outpaint image 2 role")).toBeHidden();
+  await expect(compactPorts.locator(".connected")).toHaveCount(2);
   await expect(node.getByLabel("Restore original source footage")).not.toBeVisible();
   await node.locator("summary").filter({ hasText: /^Advanced$/ }).click();
   await expect(node.getByLabel("Restore original source footage")).toBeChecked();
@@ -39,6 +49,7 @@ test("outpaint reference roles persist and color refinishing uses retained raw w
   await expect.poll(async () => (await saved()).videoOutpaint.referenceRoles).toEqual(["environment", "wardrobe", "appearance"]);
   await page.reload();
   await page.getByRole("button", { name: "Nodes", exact: true }).click();
+  await imageInputs.click();
   await expect(node.getByLabel("Outpaint image 1 name")).toHaveValue("set.png");
   await expect(node.getByLabel("Outpaint image 1 role")).toHaveValue("environment");
   await expect(node.getByLabel("Outpaint image 2 role")).toHaveValue("wardrobe");

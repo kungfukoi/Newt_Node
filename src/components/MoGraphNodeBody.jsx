@@ -1,3 +1,4 @@
+import { outputFormat, outputRatios, outputResolutions } from "../../public/mograph/output-format.mjs";
 import React from "react";
 import { createPortal } from "react-dom";
 import { moGraphApi } from "../api/newtApi.js";
@@ -23,25 +24,29 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
     && !d.moGraphTake?.tracks?.routes?.some(route => route.track?.split(":")[0] === last)
     && !d.moGraphTake?.tracks?.fx?.some(fx => fx.track?.split(":")[0] === last);
   const selectedAudio = d.moGraphOutputAudio || "";
+  const { ratio, resolution, width, height } = outputFormat(d.moGraphOutputFormat);
   const paid = d.moGraphMode === "fal";
   const frames = d.moGraphTake?.n || 121;
   const seconds = (frames - 1) / 24;
+  const quoteKey = [ratio, resolution, frames].join("/");
+  const [retry, refreshQuote] = React.useReducer(n => n + 1, 0);
   const [quote, setQuote] = React.useState(null);
   React.useEffect(() => {
     let active = true;
     setQuote(null);
-    if (paid) moGraphApi.quote(frames).then(
-      value => { if (active) setQuote(value); },
+    if (paid) moGraphApi.quote(frames, { ratio, resolution }).then(
+      value => { if (active) setQuote(Number.isFinite(value.usd) && value.usd > 0 ? { ...value, key:quoteKey } : { error:"Could not confirm the fal estimate." }); },
       error => { if (active) setQuote({ error: error.message }); }
     );
     return () => { active = false; };
-  }, [paid, frames]);
-  const estimate = Number.isFinite(quote?.usd) ? " · ~$" + quote.usd.toFixed(3) : "";
+  }, [paid, frames, ratio, resolution, quoteKey, retry, d.error]);
+  const estimateUsd = quote?.key === quoteKey ? quote.usd : null;
+  const estimate = estimateUsd ? " · ~$" + (Math.ceil(estimateUsd * 1000) / 1000).toFixed(3) : "";
   function initialize(event) {
     event.currentTarget.contentWindow.initializeMoGraph({
-      ...inputs, take: d.moGraphTake, results, selectedResult: d.selectedResultIndex, outputAudio: selectedAudio,
-      onClose(take, outputAudio = selectedAudio) {
-        if (take) patch({ moGraphTake: take, moGraphOutputAudio: outputAudio });
+      ...inputs, format: { ratio, resolution }, take: d.moGraphTake, results, selectedResult: d.selectedResultIndex, outputAudio: selectedAudio,
+      onClose(take, outputAudio = selectedAudio, format = { ratio, resolution }) {
+        if (take) patch({ moGraphTake: take, moGraphOutputAudio: outputAudio, moGraphOutputFormat: format });
         setEditing(false);
       }
     });
@@ -80,25 +85,26 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
     </NodeRow>}
     {inputs.missingSoundtrack && <p className="utility-model-description" role="alert">{inputs.missingSoundtrack}</p>}
     {d.moGraphWarning && <p className="utility-model-description" role="alert">{d.moGraphWarning}</p>}
-    {results.length > 0 && <button className="mograph-eye-copy" type="button" disabled={busy}
-      title="Use the selected video's open eyes to correct blinks. Keeps the original clip and its audio. No generation charge."
-      onClick={() => onRun(node, "mograph-eye-copy")}>Open eyes · Local</button>}
     {results.length > 0 && inputs.soundtrack?.url && <button className="mograph-audio-copy" type="button" disabled={busy}
       title="Add only the selected audio to a new copy of the displayed video. No generation charge."
       onClick={() => onRun(node, "mograph-audio-copy")}>Save copy with audio · Local</button>}
     <details className="model-settings-drawer" open={!!d.settingsOpen}
       onToggle={e => { if (e.currentTarget.open !== !!d.settingsOpen) patch({ settingsOpen: e.currentTarget.open }); }}>
       <summary>Settings</summary>
-      <p className="utility-model-description">640 × 640 · 24 fps · MP4. Only Output audio is included. {paid ? "Run sends the portrait and motion guide to fal. Estimates must be under $0.30." : "Local export. No generation cost."}</p>
+      <NodeRow label="Aspect ratio"><select aria-label="MoGraph aspect ratio" value={ratio} disabled={busy}
+        onChange={e => patch({ moGraphOutputFormat: { ratio:e.target.value, resolution } })}>
+        {outputRatios.map(value => <option key={value}>{value}</option>)}</select></NodeRow>
+      <NodeRow label="Resolution"><select aria-label="MoGraph resolution" value={resolution} disabled={busy}
+        onChange={e => patch({ moGraphOutputFormat: { ratio, resolution:e.target.value } })}>
+        {outputResolutions.map(value => <option key={value} value={value}>{value}</option>)}</select></NodeRow>
+      <p className="utility-model-description">{width} × {height} · 24 fps · MP4. Only Output audio is included. {paid ? "Run sends the portrait and motion guide to fal." : "Local export. No generation cost."}</p>
       <NodeRow label="fal prompt"><textarea aria-label="MoGraph fal prompt" placeholder="Automatic from motion" value={d.prompt || ""}
         disabled={busy} onChange={e => patch({ prompt: e.target.value })} /></NodeRow>
     </details>
-    {paid && (quote?.error || quote?.usd >= .30) && <p className="utility-model-description">
-      {quote.error || "Estimate exceeds the limit. Shorten the take to stay under $0.30."}
-    </p>}
+    {paid && quote?.error && <p className="utility-model-description">{quote.error} <button type="button" onClick={refreshQuote}>Refresh estimate</button></p>}
     <OutputPortRow node={node} port={config.output[0]} {...ports} />
-    <button type="button" className="run-node-button" disabled={busy || !!inputs.missing || !!inputs.missingSoundtrack} title={inputs.missingSoundtrack || inputs.missing}
-      onClick={() => onRun(node)}>{busy ? d.moGraphProgress || "Preparing…" : paid ? "Run · fal" + estimate : "Run"}</button>
+    <button type="button" className="run-node-button" disabled={busy || !!inputs.missing || !!inputs.missingSoundtrack || (paid && !estimateUsd)} title={inputs.missingSoundtrack || inputs.missing}
+      onClick={() => onRun(node, paid ? { moGraphEstimateUsd: estimateUsd } : {})}>{busy ? d.moGraphProgress || "Preparing…" : paid ? "Run · fal" + estimate : "Run"}</button>
     {editing && createPortal(<div className="mograph-modal" role="dialog" aria-modal="true" aria-label="Face Director"
       onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
       <iframe title="Face Director" src="/mograph/index.html" onLoad={initialize} />

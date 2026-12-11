@@ -13,7 +13,6 @@ async function openEditor(page, falKeyConfigured = true, model = "Flux 3", setti
   })));
   const fixture = await openFixture(page, { count: 1, settings: { falKeyConfigured, ...settings, userPreferences: { imageEditorModel: model } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: `Draw and edit with ${model}`, exact: true }).click();
   await selectSourceDraft(page);
   return { ...fixture, editor: page.getByRole("dialog", { name: "Image Edit", exact: true }) };
 }
@@ -121,7 +120,7 @@ test("saved selection and moved box restore after closing without rescanning", a
   await expect.poll(() => alpha(editor.getByLabel("Selection canvas"), .2, .3)).toBe(255);
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await selectSourceDraft(page);
   await expect(editor.getByText("Saved selections and boxes restored.")).toBeVisible();
   await expect(editor.getByLabel("Edit prompt")).toHaveValue("Make the jacket green");
@@ -133,7 +132,7 @@ test("saved selection and moved box restore after closing without rescanning", a
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect.poll(() => state.marks.find(mark => mark.layer === "boxes")?.target.x).toBe(.65);
   await expect(editor).toHaveCount(0);
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await selectSourceDraft(page);
   await expect(editor.getByText("Saved selections and boxes restored.")).toBeVisible();
   await editor.getByRole("button", { name: "Boxes", exact: true }).click();
@@ -171,13 +170,11 @@ test("Image Editor drafts stay with the original node when it is copied", async 
   const folder = editor.locator(".ies-layer-folder");
   const open = async node => {
     await node.locator("img").first().dblclick();
-    await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
     await expect(editor.getByRole("button", { name: "Done", exact: true })).toBeEnabled();
   };
   const done = async () => {
     await editor.getByRole("button", { name: "Done", exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await page.getByRole("button", { name: "Close preview", exact: true }).click();
   };
 
   await open(original);
@@ -417,7 +414,7 @@ test("saved objects survive Continue Editing, reopen, and explicit rescan withou
   expect(await alpha(selection, .2, .3)).toBe(255);
   await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
   // Reopen the original: its saved map remains distinct from the edited scan.
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await selectSourceDraft(page);
   await expect(editor.getByText("Saved scan restored", { exact: false })).toBeVisible();
   await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
@@ -435,7 +432,7 @@ test("a saved scan works without Fal credentials", async ({ page }) => {
   await page.route("**/api/node/image-objects", route => { paid++; return route.fulfill({ status: 400, json: { error: "No key" } }); });
   // Remount so restoration reads the persisted scan with no provider enabled.
   await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
-  await page.getByRole("button", { name: "Draw and edit with Flux 3", exact: true }).click();
+  await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await selectSourceDraft(page);
   await expect(editor.getByText("Saved scan restored", { exact: false })).toBeVisible();
   await editor.getByRole("button", { name: "Object Selection", exact: true }).click();
@@ -636,7 +633,7 @@ test("the segmentation picker keeps SAM scans and Boxes independent of the edit 
   await expect(editor.getByRole("button", { name: "Continue Editing", exact: true })).toBeVisible();
 
   await editor.getByRole("button", { name: "Discard edits and close image editor", exact: true }).click();
-  await page.getByRole("button", { name: "Draw and edit with Nano Banana 3", exact: true }).click();
+  await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
   await selectSourceDraft(page);
   await activateSelection();
   await expect(picker).toHaveValue("SAM 3.1");

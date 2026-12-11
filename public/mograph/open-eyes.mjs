@@ -1,4 +1,5 @@
-import {faceDetector, png} from './tracking.mjs';
+import {supportedDelivery} from "./output-format.mjs";
+import {faceDetector, png, photoFrame} from './tracking.mjs';
 
 const size=640;
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -8,14 +9,15 @@ const eyeIds=[[33,133,159,145],[362,263,386,374]];
 
 // Use the canthi for position and the line between eyes for roll. The lids
 // themselves move substantially during a blink and make poor tracking anchors.
-export function measureEyes(points){
+export function measureEyes(landmarks,width=size,height=size){
+  const points=landmarks.map(p=>({x:p.x*width,y:p.y*height}));
   const centers=eyeIds.map(([a,b])=>midpoint(points[a],points[b]));
   const angle=Math.atan2(centers[1].y-centers[0].y,centers[1].x-centers[0].x);
   return eyeIds.map(([a,b,top,bottom],index)=>{
     const width=gap(points[a],points[b]);
     const aperture=gap(points[top],points[bottom])/width;
-    if(!Number.isFinite(aperture)||width*size<14)throw Error('Eyes are too small or occluded to track.');
-    return {x:centers[index].x*size,y:centers[index].y*size,width:width*size,angle,aperture};
+    if(!Number.isFinite(aperture)||width<14)throw Error('Eyes are too small or occluded to track.');
+    return {x:centers[index].x,y:centers[index].y,width,angle,aperture};
   });
 }
 
@@ -79,9 +81,10 @@ export async function openEyes(url,update=()=>{}){
     video.src=url;
     await loaded;
     const n=Math.round(video.duration*24);
-    if(video.videoWidth!==size||video.videoHeight!==size||![73,121,169,241].includes(n))
-      throw Error('Choose a 640 × 640 MoGraph result at 24 fps.');
-    const detector=await faceDetector(),ctx=canvas();
+    if(!supportedDelivery(video.videoWidth,video.videoHeight)||![73,121,169,241].includes(n))
+      throw Error('Choose a supported Face Director result at 24 fps.');
+    const detector=await faceDetector(),ctx=canvas(video.videoWidth,video.videoHeight);
+    const photographic=Math.max(video.videoWidth,video.videoHeight)>640;
     async function read(i){
       const ready=waitFor(video,'seeked');
       video.currentTime=(i+.45)/24;
@@ -91,7 +94,7 @@ export async function openEyes(url,update=()=>{}){
       const points=result.faceLandmarks[0];
       if(!points)throw Error('Face tracking lost at frame '+i+'. The original is unchanged.');
       const blink=Math.max(...result.faceBlendshapes[0].categories.filter(c=>c.categoryName.startsWith('eyeBlink')).map(c=>c.score));
-      return {eyes:measureEyes(points),blink};
+      return {eyes:measureEyes(points,video.videoWidth,video.videoHeight),blink};
     }
     // Prefer an early, unobscured view from this very clip for matching color
     // and gaze. If the first frame starts closed, sample further into the take.
@@ -116,9 +119,9 @@ export async function openEyes(url,update=()=>{}){
       const ratio=Math.min(...eyes.map((e,j)=>e.aperture/refs[j].aperture));
       const opacity=smooth(Math.max((.99-ratio)/.18,(blink-baseline-.02)/.12));
       eyes.forEach((eye,j)=>restore(ctx,eye,refs[j],opacity));
-      frames.push(await png(ctx.canvas));
+      frames.push(photographic?await photoFrame(ctx.canvas,n):await png(ctx.canvas));
     }
-    return {n,frames:new Blob(frames,{type:'application/octet-stream'})};
+    return {n,frameCodec:photographic?'jpeg':'png',frames:new Blob(frames,{type:'application/octet-stream'})};
   }finally{
     video.removeAttribute('src');
     video.load();

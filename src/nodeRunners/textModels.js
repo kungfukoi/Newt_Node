@@ -18,10 +18,19 @@ export async function runTextNodeProcessing({
   mode = "process",
   messages = [],
   graphNodes = [],
+  reviewTake = null,
   graphEdges = []
 }) {
   const agentMode = mode === "agent";
-  const generationContext = agentMode ? textAgentGenerationContext(node.id, graphNodes, graphEdges) : {};
+  const startingReview = reviewTake && node.data.agentLastReviewUrl !== reviewTake.url;
+  let history = messages;
+  if (reviewTake && !startingReview) {
+    const lastDifferent = messages.findLastIndex(message => message.role === "user" && message.reviewTake?.url !== reviewTake.url);
+    history = messages.slice(messages.findIndex((message, index) => index > lastDifferent && message.reviewTake?.url === reviewTake.url));
+  }
+  const conversation = startingReview ? textAgentMessagesForPrompt({ resultText: reviewTake.prompt }, [])
+    : textAgentMessagesForPrompt(node.data, history);
+  const generationContext = agentMode ? textAgentGenerationContext(node.id, graphNodes, graphEdges, reviewTake) : {};
   const { response, data } = await runTrackedGeneration({
     scope: remoteVideoScope(workflowContext),
     nodeId: node.id,
@@ -33,7 +42,7 @@ export async function runTextNodeProcessing({
     batchTotal: 1
   }, (progress) => nodeApi.processText({
     mode: agentMode ? "agent" : "process",
-    messages: agentMode ? textAgentRequestMessages(textAgentMessagesForPrompt(node.data, messages)) : [],
+    messages: agentMode ? textAgentRequestMessages(conversation) : [],
     text: text ?? node.data.text,
     textInputs: [
       ...(generationContext.textInputs || []),

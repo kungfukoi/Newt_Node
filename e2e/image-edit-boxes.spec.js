@@ -19,9 +19,7 @@ test("new boxes name themselves, respect manual edits and save the annotated ima
     return route.fulfill({ json: { label: naming === 1 ? "pickleball" : "Object", confidence: naming === 1 ? .95 : .3, provider: "fal", model: "fixture" } });
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with OpenAI Image 2.6 Flare", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
-  await editor.getByRole("button", { name: "Edit Pixels", exact: true }).click();
   const save = editor.getByRole("button", { name: "Save image to disk", exact: true });
   await expect(save).toBeVisible();
   const firstDownload = page.waitForEvent("download"); await save.click();
@@ -76,9 +74,7 @@ test("Save Selection creates a tagged PNG output and canvas copy with more than 
   })));
   await openFixture(page, { count: 1, settings: { falKeyConfigured: true, userPreferences: { imageEditorModel: "OpenAI Image 2.6 Flare" } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with OpenAI Image 2.6 Flare", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
-  await editor.getByRole("button", { name: "Edit Pixels", exact: true }).click();
   await editor.getByRole("button", { name: "Boxes", exact: true }).click();
   const surface = await editor.locator(".ies-layer-active > .ies-surface").boundingBox();
   for (let i = 0; i < 12; i++) {
@@ -116,9 +112,7 @@ test("Boxes modes, transforms, undo, reference upload and preferred-model submis
   })));
   const { errors } = await openFixture(page, { count: 1, settings: { falKeyConfigured: true, userPreferences: { imageEditorModel: "OpenAI Image 2.6 Flare" } } });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with OpenAI Image 2.6 Flare", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
-  await editor.getByRole("button", { name: "Edit Pixels", exact: true }).click();
   await editor.getByRole("button", { name: "Boxes", exact: true }).click();
   const surface = await editor.locator(".ies-layer-active > .ies-surface").boundingBox();
   const move = (x, y) => page.mouse.move(surface.x + surface.width * x, surface.y + surface.height * y);

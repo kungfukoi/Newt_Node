@@ -34,7 +34,6 @@ test("saved editor preference opens Nano Banana 2.1 in the shared model picker",
     await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", fileName: "edited.png", type: "image", provider: "fal.ai", width: 640, height: 360 } } });
   });
   await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with Nano Banana 2.1", exact: true }).click();
   await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue("Nano Banana 2.1");

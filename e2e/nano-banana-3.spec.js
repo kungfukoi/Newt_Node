@@ -40,7 +40,6 @@ for (const provider of ["google", "krea"]) {
       await route.fulfill({ json: { item: { url: "/outputs/e2e/edited.png", fileName: "edited.png", type: "image", provider, width: 640, height: 360 } } });
     });
     await page.locator('[data-node-card-id="edit-source"] img').first().dblclick();
-    await page.getByRole("button", { name: `Draw and edit with ${model}`, exact: true }).click();
     await selectSourceDraft(page);
     const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
     await expect(editor.getByRole("combobox", { name: "Image Editor Model", exact: true })).toHaveValue(model);
@@ -74,7 +73,6 @@ test("Nano Banana 3 separates layers through Krea and opens an editable stack", 
     await route.fulfill({ json: { items } });
   });
   await page.locator('[data-node-card-id="layer-source"] img').first().dblclick();
-  await page.getByRole("button", { name: "Draw and edit with Nano Banana 3", exact: true }).click();
   await selectSourceDraft(page);
   const editor = page.getByRole("dialog", { name: "Image Edit", exact: true });
   await editor.getByRole("group", { name: "Edit method" }).getByRole("button", { name: "Separate layers", exact: true }).click();

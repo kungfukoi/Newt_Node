@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { textAgentGenerationContext } from "../src/textAgentGenerationContext.js";
+import { textAgentGenerationContext, textAgentImageTakes } from "../src/textAgentGenerationContext.js";
 
 const edge = (from, to) => ({ from: { nodeId: from }, to: { nodeId: to } });
 test("feedback traverses downstream branches with cycles and keeps latest generated media and its prompt", () => {
@@ -23,6 +23,20 @@ test("feedback traverses downstream branches with cycles and keeps latest genera
   assert.ok(result.textInputs.some(item => item.text.includes("Downstream interpretation")));
   assert.ok(!JSON.stringify(result).includes("unrelated"));
   assert.ok(!JSON.stringify(result).includes("Current prompt"));
+});
+
+test("reviewing an older take pairs its own image with its prompt across a downstream branch", () => {
+  const nodes = [{ id: "render", type: "imageModel", data: { title: "Portrait", selectedResultIndex: 1, resultItems: [
+    { url: "/one.png", prompt: "First portrait" }, { url: "/two.png", prompt: "Second portrait" }
+  ] } }];
+  const edges = [edge("agent", "render")];
+  const takes = textAgentImageTakes("agent", nodes, edges);
+  assert.equal(takes[0].label, "Portrait · Take 1");
+  assert.equal(textAgentGenerationContext("agent", nodes, edges).imageInputs[0].url, "/two.png");
+  const review = textAgentGenerationContext("agent", nodes, edges, takes[0]);
+  assert.deepEqual(review.imageInputs.map(item => item.url), ["/one.png"]);
+  assert.match(review.textInputs[0].text, /First portrait/);
+  assert.doesNotMatch(JSON.stringify(review), /Second portrait/);
 });
 
 test("empty and legacy graphs are safe and feedback is bounded", () => {

@@ -56,13 +56,13 @@ export async function prepareFace(src,device,depth){
  return face;
 }
 
-export async function renderGuide({take,portrait,depth,audioTracks=[],mode},update){
+export async function renderGuide({take,portrait,depth,audioTracks=[],mode,format},update){
  const {tracks,n,device,amount,invert}=readTake(take,audioTracks);
  const face=await prepareFace(portrait,device,depth);
  face.base=depthShape(face.original,face.depth,amount,invert);
  const needed=new Set([...(tracks.routes||[]).filter(r=>r.enabled),...(tracks.fx||[]).filter(f=>f.enabled&&usesAudio(f))].map(r=>r.track));
  const missing=bindAudio(tracks,await decodeTracks(audioTracks.filter(s=>needed.has(s.id))),n);
  if(missing.length)throw Error("Connect "+missing.join(", ")+" or disable its assignments in Audio routing.");
- const pack=await frames(face,tracks,n,mode==='fal'?'Control':mode,update);
+ const pack=await frames(face,tracks,n,mode,update,format);
  return {...pack,hint:renderHint(tracks),eyeDirection:eyeDirection(tracks),correctEyes:correctEyes(tracks)};
 }

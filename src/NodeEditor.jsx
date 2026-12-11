@@ -44,6 +44,8 @@ import { isFlux3Model, flux3AspectRatios, flux3ResolutionOptions } from "./flux3
 import ImageModelAdvancedOptions from "./components/ImageModelAdvancedOptions.jsx";
 import { isNanoBanana3Model, nanoBanana3Ratios, nanoBanana3Resolutions } from "./nanoBanana3.js";
 import { isNanoBanana21Model, nanoBanana21AspectRatios, nanoBanana21ResolutionOptions, nanoBanana21Ratios } from "./nanoBanana21.js";
+import { textAgentImageTakes } from "./textAgentGenerationContext.js";
+import { connectedAudioSpeechInputs } from "./audioSpeakers.js";
 import { AudioModelNodeBody } from "./components/AudioModelNodeBody.jsx";
 import { isKeyerNode, keyerModelName, migrateKeyerNode, normalizeKeyerData, keyerResultForPort, remapUtilityKeyerEdges } from "./keyer.js";
 import { isRetiredUtilityVideoModel } from "./modelOptions.js";
@@ -5391,71 +5393,18 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     else setPreviewLightboxItem({ ...added[0].data.resultItems[0], editContext: { type: "nodeResult", nodeId: added[0].id, itemIndex: 0 } });
   }
 
-  async function applyPreviewLayoutImageEdit(item, edit = {}) {
-    const editContext = item?.editContext || {};
-    if (!["previewLayout", "storyboardFrame", "nodeResult"].includes(editContext.type) || !editContext.nodeId || (!editContext.itemId && editContext.type !== "nodeResult")) {
-      throw new Error("This image is not editable from this board.");
+  async function renderStudioImageEdit(targetItem, edit) {
+    const editContext = targetItem.editContext || {};
+    const currentNode = nodesRef.current.find(node => node.id === editContext.nodeId);
+    if (editContext.type === "storyboardFrame") {
+      const frame = currentNode?.data.storyboardFrames?.find(frame => frame.id === editContext.itemId);
+      if (!frame || frame.protected) throw new Error("Select an unlocked storyboard frame to edit.");
+      if (storyboardPanelEditingLocked(currentNode, frame)) throw new Error("Wait for the frame’s active task before editing its image.");
     }
-
-    const currentNode = nodesRef.current.find((node) => (
-      node.id === editContext.nodeId &&
-      (
-        editContext.type === "previewLayout"
-          ? node.type === "preview"
-          : editContext.type === "storyboardFrame"
-            ? node.type === "storyboard"
-            : node.type === "image"
-      )
-    ));
-    if (!currentNode) throw new Error(
-      editContext.type === "previewLayout"
-        ? "Could not find the Preview node for this image."
-        : editContext.type === "storyboardFrame"
-          ? "Could not find the Storyboard node for this frame."
-          : "Could not find the Image node for this image."
-    );
-
-    const currentItems = editContext.type === "previewLayout"
-      ? normalizedPreviewLayoutItems(currentNode.data.previewLayoutItems)
-      : [];
-    const currentFrames = editContext.type === "storyboardFrame"
-      ? normalizedStoryboardFrames(currentNode.data.storyboardFrames)
-      : [];
-    const currentResultItems = editContext.type === "nodeResult"
-      ? normalizedResultItems(currentNode.data.resultItems, currentNode.data.resultUrl, "image")
-      : [];
-    const targetResultIndex = editContext.type === "nodeResult"
-      ? Math.min(Math.max(0, Math.trunc(Number(editContext.itemIndex) || 0)), Math.max(0, currentResultItems.length - 1))
-      : -1;
-    const targetFrame = currentFrames.find((frame) => frame.id === editContext.itemId);
-    if (targetFrame?.protected) throw new Error("Unprotect the panel before editing its image.");
-    if (targetFrame && storyboardPanelEditingLocked(currentNode, targetFrame)) throw new Error("Wait for this panel's active task before editing its image.");
-    const targetItem = editContext.type === "previewLayout"
-      ? currentItems.find((layoutItem) => layoutItem.id === editContext.itemId)
-      : editContext.type === "nodeResult"
-        ? currentResultItems[targetResultIndex]
-        : targetFrame
-          ? {
-              id: targetFrame.id,
-              url: targetFrame.exportUrl || targetFrame.resultUrl,
-              type: "image",
-              fileName: targetFrame.fileName || fileNameFromLocalUrl(targetFrame.exportUrl || targetFrame.resultUrl),
-              label: `Frame ${String(targetFrame.number || 1).padStart(3, "0")}`,
-              mimeType: mimeForOutputItem({ url: targetFrame.exportUrl || targetFrame.resultUrl, type: "image" })
-            }
-          : null;
-    if (!targetItem?.url) throw new Error(
-      editContext.type === "previewLayout"
-        ? "Could not find the layout image to edit."
-        : editContext.type === "storyboardFrame"
-          ? "Could not find the storyboard frame image to edit."
-          : "Could not find the Image node source to edit."
-    );
-
     const editSuffix = edit.type === "crop" ? "crop" : edit.type === "flipVertical" ? "flip-v" : edit.type === "rotateClockwise" ? "rotate-cw" : edit.type === "curves" ? "curves" : edit.type === "tone" ? "adjustments" : edit.type === "text" ? "text" : edit.type === "inpaint" ? "inpaint" : "flip-h";
-    const baseName = safeStillFrameName(fileBaseName(targetItem.fileName || targetItem.label || currentNode.data.title || "layout-image"));
+    const baseName = safeStillFrameName(fileBaseName(targetItem.fileName || targetItem.label || currentNode?.data?.title || "layout-image"));
     const uploadType = editContext.type === "storyboardFrame" ? "storyboard-frame" : editContext.type === "previewLayout" ? "preview-layout" : "image";
-    let asset;
+    let blob;
     if (edit.type === "inpaint") {
       const { response, data } = await nodeApi.previewInpaint({
         sourceUrl: targetItem.url,
@@ -5463,21 +5412,24 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         maskDataUrl: edit.maskDataUrl || "",
         resolution: edit.resolution || "2K",
         ...workflowContextPayload(workflowRequestContext()),
-        nodeId: currentNode.id,
-        nodeTitle: `${currentNode.data.title || (editContext.type === "storyboardFrame" ? "Storyboard" : "Preview")} Inpaint`,
+        nodeId: currentNode?.id || targetItem.sourceNodeId || "",
+        nodeTitle: `${currentNode?.data?.title || (editContext.type === "storyboardFrame" ? "Storyboard" : "Preview")} Inpaint`,
         outputFileNameBase: `${baseName}-${editSuffix}`
       }, "Preview inpainting");
       if (!response.ok) throw new Error(data.error || "Preview inpainting failed.");
       if (!data.image?.localUrl) throw new Error("Preview inpainting returned no image output.");
-      const compositeBlob = await createInpaintCompositePreviewLayoutBlob(targetItem.url, data.image.localUrl, edit.maskDataUrl || "");
-      asset = await uploadNodeAsset(new File([compositeBlob], `${baseName}-${editSuffix}.png`, { type: "image/png" }), uploadType);
+      blob = await createInpaintCompositePreviewLayoutBlob(targetItem.url, data.image.localUrl, edit.maskDataUrl || "");
     } else {
-      const blob = await createEditedPreviewLayoutImageBlob(targetItem.url, edit);
-      asset = await uploadNodeAsset(new File([blob], `${baseName}-${editSuffix}.png`, { type: "image/png" }), uploadType);
+      blob = await createEditedPreviewLayoutImageBlob(targetItem.url, edit);
     }
+    const bitmap = await createImageBitmap(blob);
+    const dimensions = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    const asset = await uploadNodeAsset(new File([blob], `${baseName}-${editSuffix}.png`, { type: "image/png" }), uploadType);
     if (!asset?.localUrl) throw new Error("Preview edit returned no image output.");
-    const editedItem = {
+    return {
       ...targetItem,
+      ...dimensions,
       url: asset.localUrl,
       thumbnailUrl: asset.thumbnailUrl || "",
       type: "image",
@@ -5485,70 +5437,6 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       mimeType: asset.mimeType || "image/png",
       label: targetItem.label || asset.fileName
     };
-    const editedLightboxItem = {
-      ...editedItem,
-      editContext
-    };
-
-    pushUndoSnapshot({ nodeDataIds: [currentNode.id] });
-    if (editContext.type === "previewLayout") {
-      const nextItems = currentItems.map((layoutItem) => (layoutItem.id === targetItem.id ? editedItem : layoutItem));
-      updateNode(currentNode.id, {
-        previewTab: "layout",
-        previewLayoutItems: nextItems,
-        previewLayoutExport: null,
-        previewLayoutExportStatus: "",
-        previewLayoutExportError: ""
-      });
-    } else if (editContext.type === "storyboardFrame") {
-      updateStoryboardNodeFrames(currentNode.id, currentFrames.map((frame) => (
-        frame.id === editContext.itemId
-          ? {
-              ...frame,
-              resultUrl: asset.localUrl,
-              exportUrl: asset.localUrl,
-              resultFallbackUrl: "",
-              resultVersion: Date.now(),
-              fileName: asset.fileName,
-              status: "complete",
-              error: ""
-            }
-          : frame
-      )), {
-        storyboardTab: "view",
-        selectedFrameId: editContext.itemId,
-        status: "complete",
-        error: "",
-        storyboardExport: null
-      });
-    } else if (editContext.type === "nodeResult") {
-      const nextItems = currentResultItems.map((resultItem, index) => (index === targetResultIndex ? editedItem : resultItem));
-      const selectedResultIndex = Math.min(Math.max(0, Math.trunc(Number(currentNode.data.selectedResultIndex) || 0)), Math.max(0, nextItems.length - 1));
-      const selectedWasEdited = selectedResultIndex === targetResultIndex || currentNode.data.resultUrl === targetItem.url;
-      updateNode(currentNode.id, {
-        resultUrl: selectedWasEdited ? asset.localUrl : nextItems[selectedResultIndex]?.url || asset.localUrl,
-        resultItems: nextItems,
-        selectedResultIndex,
-        fileName: selectedWasEdited ? asset.fileName : currentNode.data.fileName,
-        mimeType: selectedWasEdited ? asset.mimeType || "image/png" : currentNode.data.mimeType,
-        thumbnailUrl: selectedWasEdited ? asset.thumbnailUrl || "" : currentNode.data.thumbnailUrl,
-        mediaType: "image",
-        resultType: "image",
-        status: "complete",
-        error: ""
-      });
-    }
-    setPreviewLightboxItem((current) => {
-      if (!["previewLayout", "storyboardFrame", "nodeResult"].includes(current?.editContext?.type)) return current;
-      if (current.editContext.nodeId !== currentNode.id) return current;
-      if (editContext.type === "nodeResult") {
-        if (Math.trunc(Number(current.editContext.itemIndex) || 0) !== targetResultIndex) return current;
-      } else if (current.editContext.itemId !== targetItem.id) {
-        return current;
-      }
-      return editedLightboxItem;
-    });
-    return editedLightboxItem;
   }
 
   async function restorePreviewLayoutImageEdit(item) {
@@ -5601,6 +5489,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     );
 
     if (editContext.type === "storyboardFrame" && targetItem.protected) throw new Error("Unprotect the panel before replacing its image.");
+    if (editContext.type === "storyboardFrame" && storyboardPanelEditingLocked(currentNode, targetItem)) throw new Error("Wait for the frame’s active task before replacing its image.");
     const { editContext: _lightboxEditContext, ...itemData } = item;
     const restoredItem = {
       ...targetItem,
@@ -8069,7 +7958,10 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         const agentMessage = String(runOptions.agentMessage ?? currentNode.data.agentDraft ?? "").trim();
         if (!agentMessage) throw new Error("Enter a message before running Text Agent.");
         const previousMessages = textAgentMessagesForPrompt({ ...currentNode.data, resultText: standaloneTextAgentPrompt(currentNode.data) });
+        const reviewTake = currentNode.data.agentReviewUrl && textAgentImageTakes(currentNode.id, graphNodes, graphEdges).find(item => item.url === currentNode.data.agentReviewUrl);
+        if (currentNode.data.agentReviewUrl && !reviewTake) throw new Error("Reconnect the selected image take or choose another take.");
         const userMessage = createTextAgentMessage("user", agentMessage);
+        if (reviewTake) userMessage.reviewTake = { ...reviewTake };
         const messagesWithUser = appendTextAgentMessage(previousMessages, userMessage);
         updateNode(currentNode.id, {
           agentDraft: "",
@@ -8091,6 +7983,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           nodeReferences,
           generationGroupId,
           mode: "agent",
+          reviewTake,
           graphNodes: runOptions.batchGroupId ? [] : graphNodes,
           graphEdges: runOptions.batchGroupId ? [] : graphEdges,
           messages: previousMessages
@@ -8100,6 +7993,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           status: "complete",
           error: "",
           agentMessages: appendTextAgentMessage(messagesWithUser, assistantMessage),
+          agentLastReviewUrl: reviewTake?.url || "",
           resultText: processed.text,
           lastRunModel: processed.model,
           ...(!runOptions.batchGroupId && Array.isArray(currentNode.data.batchResults)
@@ -8586,7 +8480,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         const tracking = () => !token.stopped && currentVideoScopeRef.current === scope;
         const result = await runMoGraph({ node: currentNode, inputs: moGraphInputs(currentNode, incoming, connectedOutputUrl),
           audioCopy: runOptions === "mograph-audio-copy",
-          eyeCopy: runOptions === "mograph-eye-copy",
+          estimateUsd: runOptions.moGraphEstimateUsd,
           workflowContext: requestContext, shouldTrack: tracking, update: patch => { if (tracking()) updateNode(currentNode.id, patch); } });
         if (!result?.item || !tracking()) return { status: "error" };
         const { item, original, warning } = result;
@@ -8619,7 +8513,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         const sourceAudioUrl = incoming.audioIn?.length ? connectedAudioUrls(incoming.audioIn)[0] || "" : currentNode.data.sourceAudioUrl;
         const settled = await settleSequential(nodeRunIndexes(batchCount), async (index) => {
           try {
-            return await runAudioModelGeneration({ node: currentNode, incoming, prompt: basePrompt, sourceAudioUrl, workflowContext: requestContext, index, generationGroupId, batchTotal: batchCount });
+            return await runAudioModelGeneration({ node: currentNode, incoming, speechInputs: connectedAudioSpeechInputs(incoming.promptIn || [], connectedText), prompt: basePrompt, sourceAudioUrl, workflowContext: requestContext, index, generationGroupId, batchTotal: batchCount });
           } catch (error) { throw new Error(`Run ${index + 1}: ${error.message}`); }
         });
         const successes = fulfilledRunValues(settled);
@@ -8924,6 +8818,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
         onConnectStart={startConnection}
         onDisconnectInput={disconnectInputPort}
         connectedPortKeys={connectedPortKeys}
+        reviewTakes={node.type === "textAgent" ? textAgentImageTakes(node.id, visibleGraph.nodes, visibleGraph.edges) : undefined}
         incoming={promptResolvedIncomingByNode[node.id] || {}}
         incomingByNode={promptResolvedIncomingByNode}
         onRun={runNode}
@@ -9031,8 +8926,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           navigationKey={previewLightboxSource ? previewLightboxItem.id || previewLightboxItem.url : ""}
           allowVideoNavigation={previewLightboxSource.startsWith("previewLayout:")}
           onNavigate={previewLightboxSource === "projectOutputs" ? navigateProjectOutputPreview : previewLightboxSource.startsWith("previewLayout:") ? navigatePreviewLayout : undefined}
-          onApplyImageEdit={applyPreviewLayoutImageEdit}
-          onRestoreImageEdit={restorePreviewLayoutImageEdit}
+          onRenderImageEdit={renderStudioImageEdit}
           onAcceptAiEdit={acceptAiImageEdit}
           workflowContext={workflowRequestContext()}
           imageEditProvider={imageEditProvider}
@@ -9193,6 +9087,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
                 onConnectStart={startConnection}
                 onDisconnectInput={disconnectInputPort}
                 connectedPortKeys={connectedPortKeys}
+                reviewTakes={node.type === "textAgent" ? textAgentImageTakes(node.id, visibleGraph.nodes, visibleGraph.edges) : undefined}
                 incoming={promptResolvedIncomingByNode[node.id] || {}}
                 incomingByNode={promptResolvedIncomingByNode}
                 onRun={runNode}
@@ -9707,6 +9602,7 @@ function mergeTextareaLayoutsFromCanvas(nodes = [], canvas) {
 }
 
 function NodeCard({
+  reviewTakes,
   node,
   defaultOutputPath,
   generationScope,
@@ -10070,6 +9966,7 @@ function NodeCard({
       <BatchRunContext.Provider value={isRunnableNode(node) && node.type !== "assembly" ? batchInputConnections(incoming).reduce((count, item) => Math.max(count, batchInputEntryCount(item.source, incomingByNode, resolveBatchItem)), 1) : 1}>
       <NodeBody
         node={renderedNode}
+        reviewTakes={reviewTakes}
         defaultOutputPath={defaultOutputPath}
         generationScope={generationScope}
         onUpdate={handleNodeUpdate}
@@ -12488,6 +12385,7 @@ function OutputNodeBody({
 }
 
 function NodeBody({
+  reviewTakes,
   node,
   defaultOutputPath,
   generationScope,
@@ -12631,6 +12529,7 @@ function NodeBody({
   }
   if (node.type === "audioModel") {
     return <AudioModelNodeBody node={node} incoming={incoming} config={config} prompt={connectedText(incoming.promptIn) || node.data.prompt}
+      speechInputs={connectedAudioSpeechInputs(incoming.promptIn || [], connectedText)}
       showApiCosts={showPriceSnapshot} generationScope={generationScope}
       promptConnected={Boolean(connectedText(incoming.promptIn))} sourceAudio={connectedAssetItems(incoming.audioIn)[0]}
       audioConnected={Boolean(incoming.audioIn?.length)} onUpdate={onUpdate} onRun={onRun} onUpload={onUpload} onPreviewOpen={onPreviewOpen}
@@ -12673,6 +12572,7 @@ function NodeBody({
   if (node.type === "textAgent") {
     return (
       <TextAgentNodeBody
+        reviewTakes={reviewTakes}
         node={node}
         config={config}
         outputPort={outputPort}
