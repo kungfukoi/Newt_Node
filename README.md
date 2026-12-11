@@ -11,6 +11,7 @@ NewtNode connects image, video, audio, text, and 3D tools on a node canvas. Buil
 ## Features
 
 - **Visual workflows:** Connect typed nodes, run dependent steps, and reuse groups of nodes as presets.
+- **MoGraph** includes [Face Director](docs/features-and-workflows.md#mograph-and-face-director) for depth-guided head turns, Curve Shaper, motion templates and local guide or fal video output.
 - **AI generation:** Use supported cloud providers for images, video, audio, text, and 3D assets, with explicit model and provider selection.
 - **Creative planning:** Develop looks with Explore, build character references, and plan shots with Director and Storyboard. Combine an editable Lookbook Look, a Style preset, and a Grade on a Style node. Drag an example onto Custom Grade or build a separate swatch palette with Precise Color.
 - **Lookbook:** Browse Sources, star favorites, and save a selection directly into a named collection in My Library.

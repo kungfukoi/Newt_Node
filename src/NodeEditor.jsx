@@ -48,6 +48,9 @@ import { AudioModelNodeBody } from "./components/AudioModelNodeBody.jsx";
 import { isKeyerNode, keyerModelName, migrateKeyerNode, normalizeKeyerData, keyerResultForPort, remapUtilityKeyerEdges } from "./keyer.js";
 import { isRetiredUtilityVideoModel } from "./modelOptions.js";
 import { runKeyer } from "./nodeRunners/keyer.js";
+import { Activity as MoGraphIcon } from "lucide-react";
+import { runMoGraph, moGraphInputs, moGraphAudioPorts } from "./nodeRunners/mograph.js";
+const MoGraphNodeBody = React.lazy(() => import("./components/MoGraphNodeBody.jsx"));
 import { audioInputEnabled, audioModelDefaults, normalizeAudioModelData } from "./audioModel.js";
 import { runAudioModelGeneration } from "./nodeRunners/audioModels.js";
 import { Grid3X3 } from "lucide-react";
@@ -672,6 +675,7 @@ const ColorIdMattePicker = React.lazy(() => import("./components/ColorIdMatteCon
 const ColorIdMatteVideoPicker = React.lazy(() => import("./components/ColorIdMatteControls.jsx").then((module) => ({ default: module.ColorIdMatteVideoPicker })));
 
 const nodeIcons = {
+  mograph: MoGraphIcon,
   vector: ImagePlus,
   cameraCoverage: Camera,
   plainText: Type,
@@ -707,6 +711,14 @@ const nodeCatalog = catalogNodeTypeDefinitions.map((definition) => ({
 }));
 
 const nodeHelpContent = {
+  mograph: {
+    title: "MoGraph",
+    lines: [
+      "Connect a portrait or use the sample. Add audio inputs for separate stems and assign them in Audio routing.",
+      "Open Face Director to key expressions, shape curves and layer Motion FX. Apply saves the take in this workflow.",
+      "Output audio includes one track. Save copy with audio works locally. Run with LTX 2.3 sends a paid request to fal."
+    ]
+  },
   plainText: {
     title: "Text",
     lines: [
@@ -6498,6 +6510,13 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
   function preferredAutoInputPorts(source, from, target) {
     const outputKind = autoConnectionOutputKind(source, from);
+    if (target.type === "mograph" && outputKind === "audio") {
+      const ports = moGraphAudioPorts(target).map(p => p.id);
+      const unused = ports.filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
+      return unused.length ? unused : ["audioIn"];
+    }
+    if (target.type === "mograph") return (outputKind === "image" ? ["imageIn", "depthIn"] : [])
+      .filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
     if (target.type === "batch" && Object.hasOwn(batchInputPorts, outputKind)) return [batchInputPorts[outputKind]];
     if (isOutpaintNode(target) && outputKind === "image") return outpaintImagePortIds.filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
     if (isKeyerNode(target)) return outputKind === "video" ? ["videoIn"] : outputKind === "image" && target.data.keyerMode === "first" ? ["firstHintIn"] : [];
@@ -6601,6 +6620,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
   function autoConnectionOutputKind(source, from) {
     if (source.type === "batch") return batchMediaType(source);
+    if (source.type === "mograph") return "video";
     if (isKeyerNode(source)) return "video";
     if (source.type === "storyboard") return storyboardOutputItem(source, { from })?.url ? "image" : "";
     if (source.type === "autoAspect") return autoAspectOutputItem(source, { from })?.url ? "image" : "";
@@ -6649,6 +6669,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
     }
     if (source.type === "batch" || from.port === "batchOut") return activeInputPortIdsForNode(target).includes(to.port) ? "" : "Enable the matching input before connecting Batch.";
     if (isKeyerNode(target)) return activeInputPortIdsForNode(target).includes(to.port) ? "" : "Choose the matching CorridorKey hint mode first";
+    if (source.type === "mograph" || target.type === "mograph") return "";
     if (isKeyerNode(source)) return "";
     if (target.type === "utility" && target.data?.utilityMode === "video" && isUtilityCompositeVideoModel(target.data?.utilityVideoModel) && isCompositeLayerPort(target.data, to.port)) {
       const outputPort = portDefinitionForNode(source, from.port, "output");
@@ -8536,6 +8557,25 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
           error: ""
         });
         markOutputTargetSaved(outputTarget, generatedItems, editResultType);
+        loadOutputHistory();
+        return { status: "complete" };
+      }
+
+      if (currentNode.type === "mograph") {
+        const scope = remoteVideoScope(requestContext);
+        const tracking = () => !token.stopped && currentVideoScopeRef.current === scope;
+        const result = await runMoGraph({ node: currentNode, inputs: moGraphInputs(currentNode, incoming, connectedOutputUrl),
+          audioCopy: runOptions === "mograph-audio-copy",
+          eyeCopy: runOptions === "mograph-eye-copy",
+          workflowContext: requestContext, shouldTrack: tracking, update: patch => { if (tracking()) updateNode(currentNode.id, patch); } });
+        if (!result?.item || !tracking()) return { status: "error" };
+        const { item, original, warning } = result;
+        const additions = original ? [original, item] : [item];
+        const { resultItems } = appendedNodeResultState(existingResultItemsForNode(currentNode, "video"), additions, "video");
+        updateNode(currentNode.id, { status: "complete", resultUrl: item.url, resultItems,
+          selectedResultIndex: resultItems.findIndex(entry => entry.url === item.url),
+          resultType: "video", moGraphProgress: "", moGraphWarning: warning || "", error: "" });
+        if (!warning) markOutputTargetSaved(outputTarget, [item], "video");
         loadOutputHistory();
         return { status: "complete" };
       }
@@ -12543,6 +12583,13 @@ function NodeBody({
       ratios={imageModelSupportedAspectRatios(node.data.model, generationProviderForModel({ model: node.data.model, mediaType: "image", providerPreferences: modelProviderPreferences, providerAvailability: modelProviderAvailability }))} resolutions={imageModelResolutionOptions(node.data.model)}
       qualities={isOpenAiImageModel(node.data.model) ? (isGptImage26Model(node.data.model) ? openAiImage2QualityOptions : ["low", "medium", "high"]) : []}
       modelPatch={model => imageModelSelectionPatch(node.data, model)} /></React.Suspense>;
+  }
+  if (node.type === "mograph") {
+    return <React.Suspense fallback={<div className="node-body">Loading MoGraph…</div>}>
+      <MoGraphNodeBody node={node} config={{ ...config, input: inputPortDefinitionsForNode(node) }} inputs={moGraphInputs(node, incoming, connectedOutputUrl)}
+        onUpdate={onUpdate} onRun={onRun} onPreviewOpen={onPreviewOpen} onConnectStart={onConnectStart}
+        onDisconnectInput={onDisconnectInput} connectedPortKeys={connectedPortKeys} />
+    </React.Suspense>;
   }
   if (isKeyerNode(node)) {
     const keyerBusy = ["running", "uploading"].includes(node.data.status);
@@ -19174,6 +19221,11 @@ function formatFrameTimeDisplay(value) {
 
 function getNodeConfig(type) {
   if (type === "batch") return { icon: Box, input: Object.entries(batchInputPorts).map(([kind, id]) => ({ id, label: `${humanPortKindLabel(kind)}s`, color: portColors[kind] })), output: [{ id: "batchOut", label: "Batch", color: portColors.image }] };
+  if (type === "mograph") return { icon: MoGraphIcon, input: [
+    { id: "imageIn", label: "Portrait", color: portColors.image },
+    { id: "depthIn", label: "Depth", color: portColors.image },
+    { id: "audioIn", label: "Audio", color: portColors.audio }
+  ], output: [{ id: "videoOut", label: "Video", color: portColors.video }] };
   if (type === "keyer") return { icon: Wrench, input: [
     { id: "videoIn", label: "Source video", color: portColors.video },
     { id: "firstHintIn", label: "Frame 1 matte", color: portColors.image },
@@ -19412,6 +19464,8 @@ function unsupportedNodeConfig(type) {
 }
 
 function createDefaultNodeData(type, label, count) {
+  if (type === "mograph") return { title: count > 1 ? label + " " + count : label, moGraphMode: "Control",
+    resultItems: [], selectedResultIndex: 0, resultType: "video", status: "ready", settingsOpen: false };
   if (type === "vector") return { ...vectorDefaults(), title: label };
   if (type === "cameraCoverage") return { ...cameraCoverageDefaults(), title: label };
   if (type === "keyer") return normalizeKeyerData({ title: `${label}${count > 1 ? ` ${count}` : ""}` });
@@ -21379,6 +21433,7 @@ function visiblePortIdsForNode(node) {
 }
 
 function inputPortDefinitionsForNode(node) {
+  if (node?.type === "mograph") return [...getNodeConfig("mograph").input.slice(0, 2), ...moGraphAudioPorts(node, portColors.audio)];
   if (isKeyerNode(node)) return getNodeConfig("keyer").input;
   const basePorts = getNodeConfig(node?.type)?.input || [];
   if (node?.type === "batch" && node.data?.batchMediaType) return basePorts.filter(port => port.id === batchInputPorts[batchMediaType(node)]);
@@ -21777,6 +21832,7 @@ function configTitleFallback(type) {
 function nodeResultMediaType(node) {
   if (node?.type === "vector") return "image";
   if (node?.type === "cameraCoverage") return "image";
+  if (node?.type === "mograph") return "video";
   if (isKeyerNode(node)) return "video";
   if (node.type === "audioModel") return "audio";
   if (node.type === "explore") return "image";
@@ -22451,6 +22507,7 @@ function nodeReferenceSyntheticEdge(node) {
 
 function nodeReferenceOutputPort(node) {
   if (!node) return "";
+  if (node.type === "mograph") return "videoOut";
   if (isKeyerNode(node)) return "cutoutOut";
   if (["plainText", "text", "textAgent"].includes(node.type)) return "promptOut";
   if (node.type === "image") return "imageOut";
@@ -24234,6 +24291,7 @@ function previewVideoSourceForNode(node, incomingByNode) {
 }
 
 function previewMediaType(source, edge) {
+  if (source?.type === "mograph") return "video";
   if (isKeyerNode(source)) return "video";
   if (source.type === "audio" || source.type === "audioModel" || (source.type === "character" && edge?.from?.port === "voiceOut")) return "audio";
   if (!source) return "";
@@ -25188,6 +25246,7 @@ function normalizeCurrentNode(node) {
   node = { ...node, data: migrateImageModelSelections(node.data) };
   const nextNode = clearStaleRunningState(node);
   if (nextNode.type === "batch") return { ...nextNode, data: { ...nextNode.data, batchMediaType: nextNode.data?.batchMediaType ?? nextNode.data?.batchFiles?.[0]?.type ?? "image" } };
+  if (nextNode.type === "mograph") return nextNode;
   if (isKeyerNode(nextNode)) return migrateKeyerNode(nextNode);
   if (nextNode.type === "explore") return { ...nextNode, data: normalizeExploreData(nextNode.data) };
   const data = nextNode.data || {};

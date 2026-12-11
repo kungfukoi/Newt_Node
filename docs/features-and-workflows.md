@@ -32,6 +32,7 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 | Frame It | `frameIt` | Legacy load-only | Legacy standalone figure-framing node; new work uses Composer modes. |
 | Director | `skillDirector` | Current palette | Build staged scene packages, camera direction and shot lists; use per-scene Approach and audio policy. |
 | Edit | `edit` | Current palette | Apply local image/video transforms, crop, timing, color, effects, text and supported inpainting workflows. |
+| MoGraph | `mograph` | Current palette | Direct a portrait with Face Director, export a motion guide or generate with fal. |
 | Timeline | `assembly` | Current palette | Assemble media-bin assets into multitrack video/audio with local FFmpeg rendering. |
 | Storyboard | `storyboard` | Current palette | Plan and generate panels; revise, protect, restore versions, review and export. |
 | Image | `image` | Current palette | Load image media and expose it downstream. |
@@ -42,6 +43,28 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 | Utility | `utility` | Current palette | Choose image/video tools; execution may be local, hosted, or external ComfyUI. |
 
 ## Workflow recipes
+
+### MoGraph and Face Director
+
+For an open-eye **Eyebrow Wave Wink**, Face Director uses the height of each upper eyelid to limit the downward sweep before it draws the control video. The upward lift and timing stay intact. Preview the same motion in **Control** before a paid render.
+
+Use **Open eyes · Local** on the selected MoGraph result to save a corrected copy with its original audio. This runs automatically after fal for **Keep open** or an eyebrow wave with an open-eye hold. The original and corrected versions appear in Results. The local pass tracks the eye corners and blends open eyes from the same clip over closing lids. It needs a clear open-eyed frame and a visible face throughout. Large turns, obstructions and changes in gaze can show seams. If tracking fails, the original fal clip remains available. No additional provider call is needed.
+
+In **Eyes → Blinking**, **Keys first** gives eye keyframes and blink audio assignments priority over template blinks. **Keep open** suppresses all blinks in the guide without deleting keys or audio assignments. **Allow FX** lets templates add blinks. Set **Secondary** to zero on **Eyebrow Wave Wink** for a brow-only wave. The automatic fal prompt follows these settings, though generated video may vary.
+
+Connect several Audio nodes to the same MoGraph audio input. The card shows the track count and Face Director lists each source by name in Audio routing, Listen, Motion FX and Curve Shaper. Select **+ Audio input** for separate sockets if useful. Use stems that start at the same time. Assignments follow their source on that input when wires change order.
+
+Open **Audio routing** in Face Director, pick a track and a control, and click **Assign**. For example, route kick to Nod, snare to Lift L and bass to Turn. A track can drive several controls. Each control accepts one live assignment. Change strength or click Curve to shape the response, offset its timing or add it to existing keys. Replacement preserves the original keys underneath. Mute or remove the assignment to see the keyed performance again. For independent right brow control, set brow symmetry to Independent.
+
+Motion FX layers can each use their own audio source for strength or phase. Choose **Output audio** on MoGraph or in Face Director to include a single soundtrack. Silent is the default. Selecting the mix also cues it for monitoring. **Listen** can then audition a stem or mute playback without changing the output. Apply to node saves both choices. Other stems only drive animation. To add or replace the audio on an existing result, select that video on MoGraph and click **Save copy with audio · Local**. This saves a new MP4 without a provider call. Sound starts at frame zero, is trimmed or padded with silence to match the video, and stays local even for fal results. Reconnect or mute missing drivers before Run.
+
+
+1. Connect an Image to Portrait or enable the fictional sample. For 3D head turns, connect a matching grayscale Depth image, such as Utility's depth output. Match the portrait crop. White means near unless you enable Invert. Without a map the editor uses the face mesh. Depth changes geometry during rotation. The underlying portrait stays still in Overlay.
+2. Open Face Director. Key Turn, Nod and Tilt, drag brow handles in Brows, capture expressions or layer any of the 12 Motion FX templates. Face tracking defaults to CPU with an optional GPU delegate.
+3. Curve Shaper accepts Beat, Sine, connected Audio amplitude or normalized existing keys. Choose Scale, Invert, Drop pulse, Bipolar alternate, Bipolar swing, Bipolar centered or Bipolar random. Apply as keys samples the entire target group at 24 fps. Use Undo before trying another curve.
+4. Apply to node saves the take in the graph. Run exports Control map, Portrait overlay or 3D rig locally. LTX 2.3 Quality sends the portrait, a still clip, the guide and prompt to fal on Run with no extra prompt for approval. Estimates must be under $0.30. Check fal history before repeating an interrupted paid request.
+5. Choose a result on the card to feed Video downstream or review the clips under Results in Face Director. Guides are 640 × 640 MP4 files with 73, 121, 169 or 241 frames. The guide describes motion. Generated footage may differ.
+
 
 ### Generate a still
 

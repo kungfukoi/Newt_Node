@@ -21,6 +21,7 @@ export const nodeTypeDefinitions = [
   { type: "skillDirector", label: "Director" },
   { type: "edit", label: "Edit" },
   { type: "keyer", label: "Keyer", catalog: false },
+  { type: "mograph", label: "MoGraph" },
   { type: "assembly", label: "Timeline" },
   { type: "storyboard", label: "Storyboard" },
   { type: "image", label: "Image" },

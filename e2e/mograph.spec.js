@@ -1,0 +1,208 @@
+import { test, expect } from "@playwright/test";
+import { openFixture } from "./helpers.mjs";
+
+test("MoGraph opens Face Director, applies depth and audio curves and keeps results in the node", async ({ page }) => {
+  const fixture = {
+    nodes: [
+      { id: "mo", type: "mograph", x: 420, y: 20, data: { title: "MoGraph", moGraphAudioCount: 2, moGraphMode: "Control" } },
+      { id: "portrait", type: "image", x: 15, y: 20, data: { title: "Portrait", resultUrl: "/mograph/Mara.png" } },
+      { id: "depth", type: "image", x: 15, y: 510, data: { title: "Depth", resultUrl: "/outputs/e2e/landscape.png" } },
+      { id: "audio", type: "audio", x: 15, y: 950, data: { title: "Kick", resultUrl: "/uploads/fixture/speech.wav" } },
+      { id: "snare", type: "audio", x: 420, y: 950, data: { title: "Snare", resultUrl: "/uploads/fixture/speech.wav" } },
+      { id: "preview", type: "preview", x: 860, y: 20, data: { title: "Viewer" } }
+    ],
+    edges: [
+      { id: "face", from: { nodeId: "portrait", port: "imageOut" }, to: { nodeId: "mo", port: "imageIn" } },
+      { id: "map", from: { nodeId: "depth", port: "imageOut" }, to: { nodeId: "mo", port: "depthIn" } },
+      { id: "driver", from: { nodeId: "audio", port: "audioOut" }, to: { nodeId: "mo", port: "audioIn" } },
+      { id: "driver2", from: { nodeId: "snare", port: "audioOut" }, to: { nodeId: "mo", port: "audio2In" } },
+      { id: "result", from: { nodeId: "mo", port: "videoOut" }, to: { nodeId: "preview", port: "sourceIn" } }
+    ], groups: [], viewport: { x: 30, y: 30, scale: .8 }
+  };
+  const { errors } = await openFixture(page, { fixture });
+  const card = page.locator(".mograph-body");
+  const editor = page.frameLocator(".mograph-modal iframe");
+  let submissions = 0;
+  const forms = [];
+  await page.route("**/api/node/mograph", route => {
+    submissions++;
+    const form = route.request().postDataBuffer().toString("latin1", 0, 4096);
+    forms.push(form);
+    return route.fulfill({ json: { item: { type: "video", label: "Control map", fileName: "motion.mp4", url: "/outputs/e2e/motion.mp4" } } });
+  });
+  await card.getByText("+ Audio input").click();
+  await expect(card.locator(".mograph-track")).toHaveCount(3);
+  await card.getByText("− Audio 3").click();
+  await expect(card.locator(".mograph-track")).toHaveCount(2);
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#depthState")).toContainText("Connected map");
+  await expect(editor.locator("#monitor option")).toHaveCount(3);
+  await expect(editor.locator("#outputAudio")).toHaveValue("");
+  await editor.locator("#outputAudio").selectOption("audioIn:audio:audioOut");
+  await expect(editor.locator("#monitor")).toHaveValue("audioIn:audio:audioOut");
+  await editor.locator("#monitor").selectOption("audio2In:snare:audioOut");
+  await expect(editor.locator("#outputAudio")).toHaveValue("audioIn:audio:audioOut");
+  await editor.locator("#routingButton").click();
+  const add = editor.locator("#addRouteRow");
+  await add.locator("select").first().selectOption("audioIn:audio:audioOut");
+  await add.locator("select").last().selectOption("pitch");
+  await add.locator("button").click();
+  await add.locator("select").first().selectOption("audio2In:snare:audioOut");
+  await add.locator("select").last().selectOption("left");
+  await add.locator("button").click();
+  await editor.locator(".assignment .editRoute").first().click();
+  await editor.locator("[name=strength]").fill("17");
+  await editor.getByText("Save assignment").click();
+  await editor.locator("#newAudioFx").click();
+  await editor.locator("#fxTrack").selectOption("audio2In:snare:audioOut");
+  await editor.locator("#applyFx").click();
+  await expect(editor.locator("#routingCount")).toHaveText("3");
+  await editor.locator("#invertDepth").check();
+  await editor.locator("#length").selectOption("73");
+  await editor.locator("#curve").click();
+  await expect(editor.locator("[name=mode] option")).toHaveCount(7);
+  await editor.locator("[name=source]").selectOption("Audio");
+  await editor.locator("[name=track]").selectOption("audioIn:audio:audioOut");
+  await editor.locator("[name=mode]").selectOption("bipolar_swing");
+  await editor.getByText("Apply as keys").click();
+  await editor.locator("#apply").click();
+  await expect(card.locator(".mograph-open")).toContainText("3s");
+  await card.locator(".run-node-button").click();
+  await expect(page.locator('[data-node-card-id="preview"]')).toContainText("motion.mp4");
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#outputAudio")).toHaveValue("audioIn:audio:audioOut");
+  await expect(editor.locator("#invertDepth")).toBeChecked();
+  await expect(editor.locator("#length")).toHaveValue("73");
+  await expect(editor.locator("#monitor")).toHaveValue("audio2In:snare:audioOut");
+  await editor.locator("#routingButton").click();
+  await expect(editor.locator(".assignment select").nth(0)).toHaveValue("audioIn:audio:audioOut");
+  await expect(editor.locator(".assignment select").nth(1)).toHaveValue("pitch");
+  await expect(editor.locator(".assignment select").nth(2)).toHaveValue("audio2In:snare:audioOut");
+  await expect(editor.locator(".assignment select").nth(3)).toHaveValue("left");
+  await expect(editor.locator(".assignment input[type=number]").first()).toHaveValue("17");
+  await expect(editor.locator(".routeEffect select")).toHaveValue("audio2In:snare:audioOut");
+  await editor.locator("#routesDone").click();
+  await editor.locator("#results").click();
+  await expect(editor.locator("#comparison")).toHaveAttribute("src", "/outputs/e2e/motion.mp4");
+  await editor.locator(".close").click();
+  await editor.locator("#cancel").click();
+  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: .2 } }));
+  await card.locator('[aria-label="MoGraph output"]').selectOption("fal");
+  let dialogs = 0;
+  page.on("dialog", async dialog => { dialogs++; await dialog.dismiss(); });
+  await expect(card.locator(".run-node-button")).toContainText("$0.200");
+  expect(forms[0]).toContain('name="soundtrackName"\r\n\r\nKick');
+  expect(forms[0].match(/name="soundtrackUrl"/g)).toHaveLength(1);
+  await card.locator(".mograph-audio-copy").click();
+  await expect.poll(() => forms.length).toBe(2);
+  expect(forms[1]).toContain('name="mode"\r\n\r\nSoundtrack');
+  expect(forms[1]).toContain('name="sourceVideoUrl"\r\n\r\n/outputs/e2e/motion.mp4');
+  expect(forms[1]).not.toContain('name="approved"');
+  await expect(card.locator(".run-node-button")).toBeEnabled();
+  await card.locator(".run-node-button").click();
+  await expect.poll(() => submissions).toBe(3);
+  expect(forms[2]).toContain('name="soundtrackName"\r\n\r\nKick');
+  await expect(card.locator(".run-node-button")).toBeEnabled();
+  expect(dialogs).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("four audio wires on a single MoGraph input remain individually routable", async ({ page }) => {
+  const titles = ["Kick-main", "Low-Signal-144", "Snare-and-claps", "Hi-hats"];
+  const stems = titles.map((title, i) => ({ id: "stem-" + i, type: "audio", x: 10, y: 250 * i,
+    data: { title, resultUrl: "/uploads/fixture/speech.wav" } }));
+  const fixture = {
+    nodes: [...stems, { id: "mo", type: "mograph", x: 450, y: 20, data: { title: "MoGraph", moGraphSample: true } }],
+    edges: stems.map(s => ({ id: "link-" + s.id, from: { nodeId: s.id, port: "audioOut" }, to: { nodeId: "mo", port: "audioIn" } })),
+    groups: [], viewport: { x: 30, y: 30, scale: .8 }
+  };
+  const { errors } = await openFixture(page, { fixture });
+  const card = page.locator(".mograph-body");
+  const editor = page.frameLocator(".mograph-modal iframe");
+  const labels = titles.map((name, i) => "Audio 1." + (i + 1) + " · " + name);
+  await expect(card.locator(".mograph-track")).toContainText("4 tracks");
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#monitor option")).toHaveText([...labels, "Muted"]);
+  await editor.locator("#monitor").selectOption({ label: labels[1] });
+  await editor.locator("#routingButton").click();
+  const add = editor.locator("#addRouteRow");
+  await expect(add.locator("select").first().locator("option")).toHaveText(labels);
+  for (const [index, target] of [[0, "pitch"], [2, "left"]]) {
+    await add.locator("select").first().selectOption({ label: labels[index] });
+    await add.locator("select").last().selectOption(target);
+    await add.locator("button").click();
+  }
+  await editor.locator("#newAudioFx").click();
+  await expect(editor.locator("#fxTrack option")).toHaveText(labels);
+  await editor.locator("#fxTrack").selectOption({ label: labels[3] });
+  await editor.locator("#applyFx").click();
+  await editor.locator("#apply").click();
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#monitor option:checked")).toHaveText(labels[1]);
+  await editor.locator("#routingButton").click();
+  await expect(editor.locator(".assignment select[aria-label='Driver track'] option:checked")).toHaveText([labels[0], labels[2]]);
+  await expect(editor.locator(".routeEffect option:checked")).toHaveText(labels[3]);
+  await editor.locator("#routesDone").click();
+  await editor.locator("#curve").click();
+  await expect(editor.locator("[name=track] option")).toHaveText(labels);
+  expect(errors).toEqual([]);
+});
+
+test("Face Director sends an open-eye brow wave and saves the Keep open override", async ({ page }) => {
+  const tracks = {
+    Eyes: [{ t: 0, v: { look: 0, vertical: 0, blinkL: 0, blinkR: 0 }, ease: "Smooth" }],
+    Brows: [], BrowL: [], BrowR: [], Mouth: [], Head: [],
+    fx: [{ motion: "eyebrow_wave_wink", secondary: 0, bpm: 144, beats: 2 }, { motion: "rodent_chew_circle" }]
+  };
+  const data = { title: "MoGraph", moGraphMode: "fal", moGraphSample: true,
+    moGraphTake: { n: 121, t: 0, selection: "Eyes", bank: [], tracks } };
+  const fixture = { nodes: [{ id: "mo", type: "mograph", x: 80, y: 25, data }],
+    edges: [], groups: [], viewport: { x: 10, y: 10, scale: .85 } };
+  const { errors } = await openFixture(page, { fixture });
+  await page.route("**/api/mograph/price?*", route => route.fulfill({ json: { usd: .2 } }));
+  const modes = [];
+  await page.route("**/mograph/open-eyes.mjs", route => route.fulfill({
+    contentType: "text/javascript", body: "export async function openEyes() { return { n: 121, frames: new Blob(['test']) }; }"
+  }));
+  let prompt;
+  await page.route("**/api/node/mograph", route => {
+    const body = route.request().postDataBuffer();
+    const header = body.toString("utf8", 0, 4096);
+    const mode = header.match(/name="mode"\r\n\r\n(\w+)/)?.[1];
+    modes.push(mode);
+    if (mode === "OpenEyes") {
+      expect(header).not.toContain('name="approved"');
+      expect(header).toContain('name="sourceVideoUrl"');
+      const fileName = "corrected-" + modes.length + ".mp4";
+      return route.fulfill({ json: { item: { type: "video", fileName, url: "/outputs/e2e/" + fileName } } });
+    }
+    const index = body.indexOf('name="prompt"');
+    prompt = body.toString("utf8", index, index + 600).split("\r\n")[2];
+    return route.fulfill({ json: { item: { type: "video", fileName: "motion.mp4", url: "/outputs/e2e/motion.mp4" } } });
+  });
+  const card = page.locator(".mograph-body");
+  const editor = page.frameLocator(".mograph-modal iframe");
+  await card.locator(".run-node-button").click();
+  await expect.poll(() => prompt).toContain("stay naturally open");
+  expect(prompt).toContain("eyebrows");
+  expect(prompt).not.toMatch(/wink/i);
+  await expect(card.locator(".run-node-button")).toBeEnabled();
+  await card.locator(".mograph-open").click();
+  expect(modes).toEqual(["fal", "OpenEyes"]);
+  await editor.locator("#results").click();
+  await expect(editor.locator("#clips button")).toHaveCount(2);
+  await expect(editor.locator("#comparison")).toHaveAttribute("src", "/outputs/e2e/corrected-2.mp4");
+  await editor.locator(".close").click();
+  await expect(editor.locator("#blinkMode")).toHaveValue("auto");
+  await expect(editor.locator("#layers")).toContainText("no wink");
+  await editor.locator("#blinkMode").selectOption("open");
+  await expect(editor.locator("#blinkL")).toBeDisabled();
+  await editor.locator("#apply").click();
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#blinkMode")).toHaveValue("open");
+  await expect(editor.locator("#blinkR")).toBeDisabled();
+  await editor.locator("#cancel").click();
+  await card.locator(".mograph-eye-copy").click();
+  await expect.poll(() => modes).toEqual(["fal", "OpenEyes", "OpenEyes"]);
+  expect(errors).toEqual([]);
+});

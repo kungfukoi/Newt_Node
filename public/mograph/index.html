@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Director · Newt</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <h1>MoGraph</h1><i></i><h1>Face Director</h1>
+  <div class="spacer"></div>
+  <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
+  <i></i><button id="results">Results (0)</button><button id="cancel">Cancel</button><button class="primary" id="apply">Apply to node</button>
+</header>
+<main>
+  <aside id="library">
+    <h2>Portrait</h2>
+    <div id="thumb"><img id="portrait" alt="Selected portrait"><span><strong id="file">Mara</strong><small id="meta">Loading portrait</small></span></div>
+    <label class="row">Face tracking <select id="device"><option>CPU</option><option>GPU</option></select></label>
+    <div id="timing">Initializing model…</div>
+    <hr>
+    <h2>3D head turns</h2>
+    <div class="note" id="depthState"></div>
+    <label class="row">Depth <input type="range" min="0" max="2.5" value="1" step=".05" id="relief"><output id="depthValue">1×</output></label>
+    <label class="row"><input type="checkbox" id="invertDepth"> Invert depth map</label>
+    <hr>
+    <button class="wide" id="routingButton">Audio routing <span id="routingCount"></span></button>
+    <div id="routingSummary"></div>
+    <div id="sound"><small>Connect audio on MoGraph.</small></div>
+    <div id="loadedAudio" hidden>
+      <label class="audioSelect">Output audio<select id="outputAudio" title="One track in the final video"></select></label>
+      <label class="audioSelect">Listen<select id="monitor" title="Preview only"></select></label>
+      <div class="note">Listen previews a track without changing the output.</div>
+      <button class="link" id="drive">Key jaw from this track</button>
+    </div>
+    <button class="wide" id="curve">Curve Shaper</button>
+    <button class="wide" id="addFx">＋ Motion FX <span>12 templates</span></button>
+    <div id="layers"></div>
+    <hr>
+    <h2>Expressions <button id="capture" title="Save current expression in this take">＋ Save</button></h2>
+    <div id="presets"></div>
+    <button class="wide" id="reference">＋ From reference image</button>
+    <hr>
+    <button class="link" id="demo">↺ Load demo performance</button>
+    <button class="link" id="clear">Clear all keys</button>
+  </aside>
+  <section id="stage">
+    <div id="modes"><div class="tabs"><button>Source</button><button class="selected">Overlay</button><button>Brows</button><button>Rig</button><button>Control</button></div></div>
+    <div id="view"><canvas id="screen"></canvas></div>
+    <div class="status"><span id="state">Loading…</span><span class="spacer"></span><span id="hint">Static portrait · animated landmarks</span></div>
+  </section>
+  <aside id="inspector">
+    <h2>Face rig <button class="accent" id="keyAll">◆ Key all</button></h2>
+    <div id="sliders"></div>
+    <div class="note">Sliders key the current frame. Double-click a label to reset a control. L and R follow the subject.</div>
+  </aside>
+</main>
+<section id="timeline">
+  <div class="transport">
+    <button id="rewind" title="Go to start (Home)">|◀</button><button id="prev" title="Previous key">‹◆</button>
+    <button class="primary" id="play" title="Play / pause (Space)">▶</button><button id="next" title="Next key">◆›</button>
+    <button id="loop" class="accent" title="Loop">↻</button>
+    <span class="tc" id="tc">00:00:00</span><span id="frame"></span>
+    <span class="spacer"></span>
+    <label>Length <select id="length"><option value="73">3 s</option><option value="121" selected>5 s</option><option value="169">7 s</option><option value="241">10 s</option></select></label>
+    <span class="fps">24 FPS</span><i></i><label>Ease <select id="ease"><option>Smooth</option><option>Linear</option><option>Hold</option></select></label>
+    <button id="delete" title="Delete selected key">Delete key</button>
+  </div>
+  <div id="tracks"><div id="labels"></div><div id="grid"><div id="keys"></div><div id="head"></div></div></div>
+</section>
+<div id="toast" role="status" hidden></div>
+<dialog id="popup"><form method="dialog"><button class="close" aria-label="Close">×</button></form><h3 id="title"></h3><div id="body"></div></dialog>
+<input type="file" id="chooser" hidden><audio id="audio" preload="auto"></audio>
+<script type="module" src="app.mjs"></script>
+</body></html>

@@ -1,5 +1,11 @@
 # Third-Party Notices
 
+## MoGraph
+
+Face Director adapts motion templates, curve shaping and depth behavior from [SYSTMS Pose](https://github.com/systms-ai/ComfyUI-SYSTMS-Pose), copyright 2026 SYSTMS, under the [MIT license](public/mograph/SYSTMS-LICENSE.txt). The mesh uses temples to approximate ear motion.
+
+[MediaPipe Tasks Vision 0.10.22-rc.20250304](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.22-rc.20250304), Google and MediaPipe contributors, is bundled with WASM and the [Face Landmarker float16 v1 task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). See the [Apache 2.0 license](public/mograph/vendor/Apache-2.0.txt) and [model documentation](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker).
+
 ## OpenReel Video
 
 The Timeline node's timeline architecture is adapted from design patterns in

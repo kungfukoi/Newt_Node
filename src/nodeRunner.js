@@ -64,7 +64,7 @@ export function ensureRunSuccesses(successes, failures, fallbackMessage) {
 
 export function isRunnableNode(node) {
   if (node.type === "edit" && node.data?.editEffect === editCompareEffectId) return false;
-  return ["text", "textAgent", "skillDirector", "imageModel", "explore", "videoModel", "audioModel", "utility", "edit", "keyer", "assembly", "model3d", "storyboard", "autoAspect", "coverage", "output"].includes(node.type);
+  return ["text", "textAgent", "skillDirector", "imageModel", "explore", "videoModel", "audioModel", "utility", "edit", "keyer", "mograph", "assembly", "model3d", "storyboard", "autoAspect", "coverage", "output"].includes(node.type);
 }
 
 export function selectedRunnableNodesForRun(nodes, selectedNodeIds, incomingByNode = {}) {
@@ -109,6 +109,7 @@ export function buildSelectedRunnableDependencies(nodes, edges) {
 }
 
 export function nodeRunPriority(node) {
+  if (node?.type === "mograph") return 4;
   if (node?.type === "keyer") return 4;
   if (node?.type === "audioModel") return 1;
   if (node?.type === "text" || node?.type === "textAgent") return 0;
@@ -127,6 +128,7 @@ export function nodeRunPriority(node) {
 }
 
 export function runStageLabel(type) {
+  if (type === "mograph") return "MoGraph";
   if (type === "keyer") return "keyer";
   if (type === "audioModel") return "audio";
   if (type === "text") return "text model";

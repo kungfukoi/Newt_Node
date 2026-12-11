@@ -2,6 +2,10 @@
 
 This is the practical build and verification guide for agents and developers. Read `node-standards.md` before implementing a feature and use `architecture.md` to find its current owner.
 
+## Checking MoGraph
+
+Run `node --test test/mograph.test.js`, build, then run `npm run test:browser -- e2e/mograph.spec.js`. The browser fixture exercises real tracking with mocked generation. Restart an already running API from Settings after adding the route and verify `routes.mograph` on `/api/health`. Use the sample portrait and Control map for a no-cost integration check.
+
 ## Prerequisites
 
 - Node.js 22.12 or newer on the 22 LTS line is recommended (CI uses Node 22). The current Vite toolchain requires Node `^20.19.0 || >=22.12.0`.

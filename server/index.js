@@ -34,6 +34,7 @@ import { registerVideoOutpaintFinishRoute } from "./routes/videoOutpaintFinish.j
 import { createKeyerService } from "./keyer.js";
 import { createKeyerInstaller } from "./keyer-install.js";
 import { registerKeyerRoutes } from "./routes/keyer.js";
+import { registerMoGraphRoutes } from "./routes/mograph.js";
 import { registerUiStateRoutes } from "./ui-state.js";
 import { installJsonParsers } from "./workspace-json.js";
 import { findMatchingWorkflowInput } from "./workflow-input-reuse.js";
@@ -1438,6 +1439,8 @@ function buildHealthPayload() {
       wanVaceInpainting: true,
       wan22VaceDepth: true,
       wan22VacePose: true,
+      mograph: true,
+      mographSoundtrack: true,
       wan22VaceInpainting: true,
       composerFrame: true,
       composerPoses: true,
@@ -4050,6 +4053,12 @@ const videoOutpaintService = createVideoOutpaintService({
 });
 registerVideoOutpaintFinishRoute(app, { isLocalAssetUrl, service: videoOutpaintService, resolveAsset: resolveLocalAssetPathFromUrl, probeVideo: probeVideoFile, appendHistory, projectFromBody, nodeFromBody });
 const keyerInstaller = createKeyerInstaller({ baseDir: path.join(dataDir, "corridorkey") });
+registerMoGraphRoutes(app, {
+  resolveAsset: resolveLocalAssetPathFromUrl, probeMedia: probeAssemblyMediaFile, replaceVideoAudioTrack,
+  ffmpeg: ffmpegBinaryPath, refresh: refreshRuntimeConfigFromEnvFile, getKey: () => process.env.FAL_KEY,
+  createTarget: body => createManagedAssetTarget({ body }, "mograph", ".mp4", workflowPackageOutputDirName, { forceExtension: true }),
+  downloadVideo, appendHistory, projectFromBody, nodeFromBody, estimateFalVideoUtilityCost, probeVideoFile
+});
 registerKeyerRoutes(app, createKeyerService({
   setup: keyerInstaller, runtime: keyerInstaller.runtime,
   logDir: path.join(dataDir, "corridorkey"),
@@ -14026,9 +14035,9 @@ async function removeVideoAudioTrack(filePath) {
   }
 }
 
-async function replaceVideoAudioTrack(videoPath, audioPath) {
-  const extension = path.extname(videoPath) || ".mp4";
-  const remuxedPath = `${videoPath.slice(0, -extension.length)}-audio-${randomUUID()}${extension}`;
+async function replaceVideoAudioTrack(videoPath, audioPath, outputPath = videoPath) {
+  const extension = path.extname(outputPath) || ".mp4";
+  const remuxedPath = `${outputPath.slice(0, -extension.length)}-audio-${randomUUID()}${extension}`;
 
   try {
     await runFfmpeg([
@@ -14051,9 +14060,9 @@ async function replaceVideoAudioTrack(videoPath, audioPath) {
       "apad",
       "-shortest",
       remuxedPath
-    ], "MiniMax connected-audio remux");
-    await copyFile(remuxedPath, videoPath);
-    return (await stat(videoPath)).size;
+    ], "Connected audio remux");
+    await copyFile(remuxedPath, outputPath);
+    return (await stat(outputPath)).size;
   } finally {
     await rm(remuxedPath, { force: true }).catch(() => {});
   }

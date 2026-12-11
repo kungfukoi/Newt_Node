@@ -383,6 +383,16 @@ export const uiStateApi = {
   }
 };
 
+export const moGraphApi = {
+  quote: n => getJson("/api/mograph/price?n=" + n, "Could not verify fal pricing."),
+  async render(form) {
+    const { response, data } = await fetchJsonApi("/api/node/mograph", { method: "POST", body: form },
+      "Render MoGraph", { timeoutMs: 1800000, retryLocalApi: false });
+    ensureOk(response, data, "MoGraph failed. Check History before retrying.");
+    return data.item;
+  }
+};
+
 export const keyerApi = {
   status: () => getJson("/api/keyer/status", "Could not check the Keyer engine."),
   install: () => postJson("/api/keyer/install", {}, "Could not start the Keyer install."),

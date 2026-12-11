@@ -6,6 +6,8 @@ For setup commands, validation tiers, environment overrides, and troubleshooting
 
 ## Runtime Requirements
 
+MoGraph loads the bundled MediaPipe Tasks Vision browser runtime, WASM and Face Landmarker model from `public/mograph/vendor` only when editing or rendering. The backend uses the existing FFmpeg and fal client. No local generative model or additional service is required. See THIRD_PARTY_NOTICES.md for versions.
+
 Keyer automatically installs its optional [CorridorKey 2.0 Python/CUDA runtime](keyer.md) on first Run on supported Windows x64 NVIDIA systems. `server/keyer-install.js` owns pinned source/weights revisions, Python/package setup and runtime verification. Data stays in ignored `server/data/corridorkey/`; root/Python overrides remain optional. The current Python adapter cannot run on macOS, where no CUDA downloads occur. No npm packages are added. Review upstream licensing before distributing an integration.
 
 - Node.js 22.12 or newer on the 22 LTS line is recommended (CI uses Node 22). Current Vite requires Node `^20.19.0 || >=22.12.0`.
