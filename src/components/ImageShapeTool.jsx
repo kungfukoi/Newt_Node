@@ -11,9 +11,11 @@ export function ImageShapeTool({ tool, choose, disabled, selection }) {
   const [id, Icon, label] = current;
   function open(event) {
     event.preventDefault();
+    event.stopPropagation();
     if (disabled) return;
     const rect = trigger.current.getBoundingClientRect();
     const panel = menu.current;
+    if (panel.matches(":popover-open")) return;
     panel.style.left = Math.min(innerWidth - 148, rect.right + 4) + "px";
     panel.style.top = Math.min(innerHeight - 135, rect.top) + "px";
     panel.showPopover();
@@ -22,6 +24,7 @@ export function ImageShapeTool({ tool, choose, disabled, selection }) {
   return <div className="ies-shape-group" onContextMenu={open}>
     <button ref={trigger} type="button" className={"ies-icon " + (tool === id ? "active" : "")} aria-label={label} aria-pressed={tool === id}
       title={label + " · Right-click for shapes"} disabled={disabled} aria-haspopup="menu" onClick={() => choose(id)}
+      onAuxClick={e => { if (e.button === 2) open(e); }}
       onKeyDown={e => { if (e.key === "ArrowDown") open(e); }}><Icon size={16} /></button>
     <button type="button" aria-label="Choose shape" title="Choose shape" className="ies-shape-caret" disabled={disabled} onClick={open}>▾</button>
     <div ref={menu} popover="auto" role="menu" aria-label="Shape tools" className="ies-shape-menu" onKeyDown={e => {

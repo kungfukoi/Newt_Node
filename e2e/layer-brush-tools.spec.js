@@ -82,6 +82,16 @@ test("mask strokes, PSD mask channels and Clone Stamp work in the Image Editor",
   await editor.getByRole("button", { name: "Rectangle", exact:true }).click({button:"right"});
   await editor.getByRole("menuitemradio", { name: "Circle" }).click();
   await expect(editor.getByRole("button", { name: "Circle", exact:true })).toHaveAttribute("aria-pressed","true");
+  // Exercise secondary-button release separately from native context-menu delivery.
+  const circleTool = editor.getByRole("button", { name: "Circle", exact:true });
+  await circleTool.evaluate(button => button.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    event.stopPropagation();
+  }, { once:true }));
+  await circleTool.click({button:"right"});
+  await expect(editor.getByRole("menu", {name:"Shape tools"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(circleTool).toBeFocused();
   const drawing = editor.getByLabel("Drawing canvas");
   const bounds = await drawing.boundingBox();
   await page.mouse.move(bounds.x + bounds.width*.3, bounds.y + bounds.height*.3);
