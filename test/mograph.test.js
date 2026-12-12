@@ -121,9 +121,9 @@ test("brow waves preserve open eye keys and omit wink instructions across a 121-
   for (const [i, x] of [[33, .2], [133, .4], [362, .6], [263, .8], [468, .3], [473, .7]]) base[i] = [x, .4, 0];
   const eyes = [{ t: 0, v: { blinkL: 0, blinkR: 0 } }];
   const neutral = deform(base, pose({}, 0));
-  for (const [Eyes, secondary] of [[eyes, 0], [eyes, 1], [[], 0]]) {
+  for (const [Eyes, secondary, blinkMode] of [[eyes, 0], [eyes, 1], [[], 1], [[], 2, "fx"]]) {
     const wave = layer({ motion: "eyebrow_wave_wink", secondary, bpm: 144 });
-    const tracks = { Eyes, fx: [wave, layer({ motion: "rodent_chew_circle" })] };
+    const tracks = { Eyes, blinkMode, fx: [wave, layer({ motion: "rodent_chew_circle" })] };
     assert.equal(correctEyes(tracks), true);
     assert.match(renderHint(tracks), /eyebrows/);
     assert.doesNotMatch(renderHint(tracks), /wink/i);
@@ -132,16 +132,16 @@ test("brow waves preserve open eye keys and omit wink instructions across a 121-
     for (let t = 0; t <= 120; t++) {
       const points = deform(base, pose(tracks, t));
       assert.deepEqual(points.visibility ?? [1, 1], [1, 1]);
-      for (const i of [159, 145, 386, 374, 468, 473]) {
+      for (const i of [159, 145, 386, 374, 468, 473, 130, 247, 359, 467]) {
         assert.ok(Math.abs(points[i][1] - neutral[i][1]) < 1e-8);
       }
       travel = Math.max(travel, Math.abs(points[105][1] - neutral[105][1]));
     }
     assert.ok(travel > .02);
   }
-  const allowed = { Eyes: eyes, blinkMode: "fx", fx: [layer({ motion: "eyebrow_wave_wink" })] };
+  const allowed = { Eyes: eyes, blinkMode: "fx", fx: [layer({ motion: "eyebrow_wave_wink" }), layer({ motion: "strong_wink" })] };
   assert.equal(correctEyes(allowed), false);
-  assert.match(renderHint(allowed), /winks/);
+  assert.match(renderHint(allowed), /emphatic wink/i);
   assert.ok(Array.from({ length: 24 }, (_, t) => deform(base, pose(allowed, t)))
     .some(points => points.visibility?.some(value => value < .9)));
 });
@@ -175,8 +175,8 @@ test("brow-only waves keep the full lift and leave space above both upper lids",
     base[id] = [x, .29, 0];
     base[lower[k]] = [x, .31, 0];
   }
-  const sample = (secondary, t) => deform(base, pose({
-    fx: [layer({ motion: "eyebrow_wave_wink", secondary, cycle: 24 })]
+  const sample = (secondary, t, browOffsetY) => deform(base, pose({
+    fx: [layer({ motion: "eyebrow_wave_wink", secondary, cycle: 24, browOffsetY })]
   }, t));
   for (let t = 0; t < 24; t++) {
     const held = sample(0, t), free = sample(1, t);
@@ -186,5 +186,18 @@ test("brow-only waves keep the full lift and leave space above both upper lids",
     }
   }
   assert.ok(sample(0, 18)[70][1] > base[70][1]);
-  assert.ok(sample(1, 18)[70][1] > sample(0, 18)[70][1]);
+  assert.deepEqual(sample(1, 18), sample(0, 18));
+  const brows = new Set([...row, ...lower]);
+  for (const t of [0, 7, 18]) {
+    const neutral = sample(1, t);
+    for (const offset of [-50, 50]) {
+      const shifted = sample(1, t, offset);
+      for (const [i, point] of shifted.entries()) {
+        const delta = brows.has(i) ? .4 * offset / 100 : 0;
+        assert.ok(Math.abs(point[1] - neutral[i][1] - delta) < 1e-8);
+        assert.ok(Math.abs(point[0] - neutral[i][0]) < 1e-8);
+      }
+    }
+  }
+  assert.ok(sample(1, 18, 50)[70][1] > base[145][1]);
 });

@@ -50,11 +50,11 @@ Choose **File → Import as Canvases…** and select a NewtNode workflow JSON. E
 
 ### MoGraph and Face Director
 
-For an open-eye **Eyebrow Wave Wink**, Face Director uses the height of each upper eyelid to limit the downward sweep before it draws the control video. The upward lift and timing stay intact. Preview the same motion in **Control** before a paid render.
+**Eyebrow Wave** animates only the brows. At the default **Vertical offset** of 0%, the downward sweep leaves room above each upper eyelid. Positive values lower the entire wave and can carry it below the eyes. Negative values raise it. The percentage is relative to the distance between the eyes. Eye keys and audio assignments still control intentional blinks. Preview the wave in **Control** before a paid render. Each Motion FX layer has a numbered timeline row with its template name. Click its clip to edit the layer.
 
 Face Director automatically saves an eye-corrected copy with its original audio after fal for **Keep open** or an eyebrow wave with an open-eye hold. The original and corrected versions appear in Results. The local pass tracks the eye corners and blends open eyes from the same clip over closing lids. It needs a clear open-eyed frame and a visible face throughout. Large turns, obstructions and changes in gaze can show seams. If tracking fails, the original fal clip remains available. No additional provider call is needed.
 
-In **Eyes → Blinking**, **Keys first** gives eye keyframes and blink audio assignments priority over template blinks. **Keep open** suppresses all blinks in the guide without deleting keys or audio assignments. **Allow FX** lets templates add blinks. Set **Secondary** to zero on **Eyebrow Wave Wink** for a brow-only wave. The automatic fal prompt follows these settings, though generated video may vary.
+In **Eyes → Blinking**, **Keys first** gives eye keyframes and blink audio assignments priority over template blinks. **Keep open** suppresses all blinks in the guide without deleting keys or audio assignments. **Allow FX** lets templates such as **Strong Wink** add blinks. The automatic fal prompt follows these settings, though generated video may vary.
 
 Connect several Audio nodes to the same MoGraph audio input. The card shows the track count and Face Director lists each source by name in Audio routing, Listen, Motion FX and Curve Shaper. Select **+ Audio input** for separate sockets if useful. Use stems that start at the same time. Assignments follow their source on that input when wires change order.
 

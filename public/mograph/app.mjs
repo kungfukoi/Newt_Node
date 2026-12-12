@@ -7,7 +7,7 @@ import {editRoutes} from './route-editor.mjs';
 let format=outputFormat();
 let depth,curve,sounds=[],loadingAudio=false;
 import {groups,names,neutral,clamp,key,pose,sample,demo,draw,deform} from './rig.mjs';
-import {template,protectLids} from './motion.mjs';
+import {template} from './motion.mjs';
 import {editFX} from './fx-editor.mjs';
 import {track,mesh,fit} from './tracking.mjs';
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
@@ -225,9 +225,14 @@ function timeline(){
    for(const k of tracks[g])html+='<button class="diamond" title="'+g+' · Frame '+k.t+' · '+k.ease+'" data-t="'+k.t+'" data-g="'+g+'" style="left:'+k.t*100/(n-1)+'%"></button>';
    html+='</div>';
  }
- if(tracks.fx?.length){
-   $('#labels').lastElementChild.before(Object.assign(document.createElement('div'),{textContent:'Motion FX'}));
-   html+='<div class="lane fxLane">'+tracks.fx.map((f,i)=>'<button data-fx="'+i+'" title="'+template(f.motion).title+'" style="top:'+100*i/tracks.fx.length+'%;height:'+100/tracks.fx.length+'%;left:'+100*f.start/n+'%;width:'+100*(f.end-f.start+1)/n+'%;opacity:'+(f.enabled?1:.35)+'">'+(tracks.fx.length===1?template(f.motion).title:'')+'</button>').join('')+'</div>';
+ for(const [i,f] of (tracks.fx||[]).entries()){
+   const title=template(f.motion).title;
+   const label=document.createElement('div');
+   label.className='fxLabel';
+   label.title='Motion FX '+(i+1)+' · '+title;
+   label.innerHTML='<small>FX '+(i+1)+'</small><span>'+title+'</span>';
+   $('#labels').lastElementChild.before(label);
+   html+='<div class="lane fxLane"><button data-fx="'+i+'" title="'+label.title+'" style="left:'+100*f.start/n+'%;width:'+100*(f.end-f.start+1)/n+'%;opacity:'+(f.enabled?1:.35)+'">'+title+'</button></div>';
  }
  keys.innerHTML=html+'<div class="lane"><canvas id="waveform" width="1600" height="32"></canvas></div>';
  waveform();
@@ -283,7 +288,7 @@ function refresh(){
    const row=document.createElement('div');row.className='layer';
    const toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=f.enabled;toggle.title='Enable layer';
    toggle.onchange=()=>{record();f.enabled=toggle.checked;refresh()};
-   const edit=document.createElement('button');edit.textContent=f.motion==='eyebrow_wave_wink'&&(f.secondary===0||protectLids(tracks))?'Eyebrow Wave · no wink':template(f.motion).title;
+   const edit=document.createElement('button');edit.textContent=template(f.motion).title;
    if(usesAudio(f)&&!tracks.signals[f.track])edit.textContent+=' · needs audio';
    edit.onclick=()=>fxEditor(index);row.append(toggle,edit);layers.append(row);
  }

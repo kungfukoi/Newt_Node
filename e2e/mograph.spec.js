@@ -163,7 +163,7 @@ test("Face Director sends an open-eye brow wave and saves the Keep open override
   const tracks = {
     Eyes: [{ t: 0, v: { look: 0, vertical: 0, blinkL: 0, blinkR: 0 }, ease: "Smooth" }],
     Brows: [], BrowL: [], BrowR: [], Mouth: [], Head: [],
-    fx: [{ motion: "eyebrow_wave_wink", secondary: 0, bpm: 144, beats: 2 }, { motion: "rodent_chew_circle" }]
+    fx: [{ motion: "eyebrow_wave_wink", bpm: 144, beats: 2 }, { motion: "rodent_chew_circle" }]
   };
   const data = { title: "MoGraph", moGraphMode: "Control", moGraphSample: true,
     moGraphTake: { n: 121, t: 0, selection: "Eyes", bank: [], tracks } };
@@ -206,13 +206,30 @@ test("Face Director sends an open-eye brow wave and saves the Keep open override
   await expect(editor.locator("#comparison")).toHaveAttribute("src", "/outputs/e2e/corrected-2.mp4");
   await editor.locator(".close").click();
   await expect(editor.locator("#blinkMode")).toHaveValue("auto");
-  await expect(editor.locator("#layers")).toContainText("no wink");
+  await expect(editor.locator("#layers button").first()).toHaveText("Eyebrow Wave");
+  await expect(editor.locator(".fxLabel span")).toHaveText(["Eyebrow Wave", "Rodent Chew Circle"]);
+  await expect(editor.locator(".fxLabel small")).toHaveText(["FX 1", "FX 2"]);
+  await editor.locator(".fxLane button").first().click();
+  await expect(editor.locator("#fxName")).toHaveText("Eyebrow Wave");
+  await expect(editor.locator("#secondary")).toBeHidden();
+  await expect(editor.locator("#browOffsetY")).toHaveValue("0");
+  await editor.locator("#browOffsetY").fill("35");
+  await expect(editor.locator("#browOffsetYOut")).toHaveText("35%");
+  await editor.locator("#applyFx").click();
+  await editor.locator(".fxLane button").nth(1).click();
+  await expect(editor.locator("#fxName")).toHaveText("Rodent Chew Circle");
+  await expect(editor.locator("#secondary")).toBeVisible();
+  await expect(editor.locator("#browOffsetY")).toBeHidden();
+  await editor.locator("#cancelFx").click();
   await editor.locator("#blinkMode").selectOption("open");
   await expect(editor.locator("#blinkL")).toBeDisabled();
   await editor.locator("#apply").click();
   await card.locator(".mograph-open").click();
   await expect(editor.locator("#blinkMode")).toHaveValue("open");
   await expect(editor.locator("#blinkR")).toBeDisabled();
+  await editor.locator(".fxLane button").first().click();
+  await expect(editor.locator("#browOffsetY")).toHaveValue("35");
+  await editor.locator("#cancelFx").click();
   await editor.locator("#cancel").click();
   await expect(card.getByRole("button", { name: "Open eyes · Local" })).toHaveCount(0);
   expect(modes).toEqual(["fal", "OpenEyes"]);

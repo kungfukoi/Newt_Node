@@ -6,7 +6,8 @@ const $=s=>document.querySelector(s);
 const options=arr=>arr.map(id=>'<option value="'+id+'">'+id.replaceAll('_',' ')+'</option>').join('');
 const controls=[
  ['strength','Strength',0,2.5,.05],['secondary','Secondary',0,2,.05],['mix','Mix',0,1,.01],
- ['waves','Wave cycles',.25,4,.05],['offset','Phase offset',-4,4,.02]
+ ['waves','Wave cycles',.25,4,.05],['offset','Phase offset',-4,4,.02],
+ ['browOffsetY','Vertical offset',-100,100,1]
 ];
 const numbers=[['cycle','Cycle frames',2,1000,1],['bpm','BPM',0,300,.5],['beats','Beats / cycle',.25,32,.25],['start','First frame',0,0,1],['end','Last frame',0,0,1]];
 export function editFX({tracks,sounds,face,n,index,pop,audioDriven=false,save}){
@@ -52,11 +53,14 @@ export function editFX({tracks,sounds,face,n,index,pop,audioDriven=false,save}){
    const driver=fx.playback==='driver_phase';
    $('#cycle').disabled=driver||fx.bpm>0;$('#bpm').disabled=driver;$('#beats').disabled=driver||!fx.bpm;
    $('#lock').disabled=driver;
+   $('#secondary').closest('label').hidden=fx.motion==='eyebrow_wave_wink';
+   $('#browOffsetY').closest('label').hidden=fx.motion!=='eyebrow_wave_wink';
    $('#fxTrack').disabled=!(driver||fx.audio);
    const missing=(driver||fx.audio)&&!tracks.signals?.[fx.track];
    $('#applyFx').disabled=missing;
    $('#fxNote').textContent=missing?'Choose a connected track or add an audio input on MoGraph.':driver?'Phase follows the audio level.':fx.bpm?'Tempo overrides cycle frames.':'BPM 0 uses cycle frames.';
    for(const [id] of controls)$('#'+id+'Out').textContent=fx[id].toFixed(2);
+   $('#browOffsetYOut').textContent=fx.browOffsetY+'%';
    render();
  }
  for(const [idx,m] of templates.entries()){
@@ -71,6 +75,7 @@ export function editFX({tracks,sounds,face,n,index,pop,audioDriven=false,save}){
    b.onclick=()=>{fx.motion=m.id;time=fx.start;last=performance.now();running=true;$('#fxPlay').textContent='Ⅱ';configure()};
    $('#choices').append(b);
  }
+ $('#browOffsetY').title='Negative raises the wave. Positive lowers it. Measured as a percentage of eye spacing.';
  for(const id of ['direction','playback',...numbers.map(x=>x[0]),...controls.map(x=>x[0])]){
    const el=$('#'+id);el.value=fx[id];
    const update=()=>{

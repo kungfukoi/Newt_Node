@@ -1,7 +1,7 @@
 // Face Motion FX adapted from SYSTMS engine_face_fx.py. See SYSTMS-LICENSE.txt.
 // All movements use eye separation as one unit. Index sets here refer to MediaPipe.
 export const templates=[
- ['eyebrow_wave_wink','Eyebrow Wave Wink','A wave travels along the brows. Each eye winks as the brow dips above it.'],
+ ['eyebrow_wave_wink','Eyebrow Wave','A smooth wave travels along the eyebrows, independently of the eyelids.'],
  ['mouth_wave','Mouth Wave','The lips ripple from side to side, parting gently at the crest.'],
  ['rodent_chew_circle','Rodent Chew Circle','Puckered lips follow a tight circle with two small bites and a trailing nose twitch.'],
  ['strong_wink','Strong Wink','An emphatic wink draws the same cheek and mouth corner up. The opposite brow lifts.'],
@@ -27,6 +27,7 @@ export function layer(opts={},n=121){
     playback:playbacks.includes(opts.playback)?opts.playback:'loop',
     cycle:number('cycle',24,2,1000),bpm:number('bpm',0,0,300),beats:number('beats',2,.25,32),
     strength:number('strength',1,0,2.5),secondary:number('secondary',1,0,2),
+    browOffsetY:number('browOffsetY',0,-100,100),
     mix:number('mix',1,0,1),offset:number('offset',0,-4,4),waves:number('waves',1,.25,4),
     start,end:Math.round(number('end',n-1,start,n-1)),lock:opts.lock!==false,
     track:typeof opts.track==='string'?opts.track:'audioIn',
@@ -43,7 +44,8 @@ export function atFrame(f,frame,energy){
   if(f.playback==='once')phase=bound(time);
   if(reverse&&f.motion!=='strong_wink')phase=1-part;
   const amp=f.strength*(f.lock&&!driver?min(1,t/3):1)*(f.audio?value:1);
-  if(!amp||((driver||f.audio)&&!energy))return null;
+  const positionedBrow=f.motion==='eyebrow_wave_wink'&&f.browOffsetY;
+  if((!amp&&!positionedBrow)||((driver||f.audio)&&!energy))return null;
   return {...f,phase,reverse,amp};
 }
 // Keys describe eyelid motion before the FX pass. Don't let a template
@@ -63,9 +65,6 @@ export function activeEffects(tracks,frame){
   return active;
 }
 export function effectHint(f,tracks){
-  if(f.motion==='eyebrow_wave_wink'&&(f.secondary===0||protectLids(tracks))){
-    return 'A smooth wave travels along the eyebrows, independently of the eyelids.';
-  }
   if(f.motion==='strong_wink'&&protectLids(tracks)){
     return 'One cheek and mouth corner lift while the opposite eyebrow rises.';
   }
@@ -84,10 +83,10 @@ export function eyeDirection(tracks){
     ||tracks.modulation?.some(r=>r.target==='blinkL'||r.target==='blinkR');
   if(protectLids(tracks))return timed?'Follow only the eyelid movement in the control video.':open;
   const effects=enabledLayers(tracks);
-  const waveOnly=effects.some(f=>f.motion==='eyebrow_wave_wink'&&f.secondary===0);
+  const hasBrowWave=effects.some(f=>f.motion==='eyebrow_wave_wink');
   const otherBlink=effects.some(f=>['strong_wink','inhale_squash_pop'].includes(f.motion)
-    ||(f.secondary>0&&['eyebrow_wave_wink','audio_eq_face','vocal_vibrato_trill'].includes(f.motion)));
-  return waveOnly&&!timed&&!otherBlink?open:'';
+    ||(f.secondary>0&&['audio_eq_face','vocal_vibrato_trill'].includes(f.motion)));
+  return hasBrowWave&&!timed&&!otherBlink?open:'';
 }
 export function renderHint(tracks){
   return [...new Set(enabledLayers(tracks).map(f=>effectHint(f,tracks)))].join(' ');
@@ -134,10 +133,10 @@ export function applyMotion(points,fx,anatomy,visibility){
   case 'eyebrow_wave_wink':{
     const xs=allBrows.map(i=>p[i][0]),left=min(...xs),span=max(.2,max(...xs)-left);
     const theta=i=>wave((p[i][0]-left)/span);
-    const browOnly=fx.protectedLids||B===0;
+    const offsetY=(fx.browOffsetY??0)/100;
     for(const j of [0,1]){
-      // The control map uses unlabelled dots. Keep the trough separated from
-      // the upper lid in eye-aligned coordinates, even on a tilted portrait.
+      // Shape the trough against the original lid line, then translate the
+      // entire wave in eye-aligned coordinates, even on a tilted portrait.
       const upperLid=min(...lids[j].slice(0,9).map(i=>p[i][1]));
       const row=arch[j];
       for(let k=0;k<5;k++){
@@ -145,17 +144,12 @@ export function applyMotion(points,fx,anatomy,visibility){
         const room=max(0,upperLid-.12-max(...pair.map(i=>p[i][1])));
         for(const i of pair){
           const a=theta(i),down=-.24*A*sin(a);
-          p[i][1]+=browOnly&&down>0?room*Math.tanh(down/max(room,1e-6)):down;
+          p[i][1]+=offsetY+(down>0?room*Math.tanh(down/max(room,1e-6)):down);
           p[i][0]+=.025*A*cos(a);
         }
       }
     }
-    if(browOnly)break;
-    for(const i of [130,247,30,29,27,28,56,190,359,467,260,259,257,258,286,414])p[i][1]-=.055*A*sin(theta(i));
-    for(const j of [0,1]){
-      const v=sin(theta(468+j*5)),wink=bound((-v-.15)/.85)**.85*min(1.3,A*B);
-      blink(j,wink-.35*A*B*bound((v-.35)/.65),.25*wink);
-    }break;
+    break;
   }
   case 'mouth_wave':{
     for(const i of lips){
