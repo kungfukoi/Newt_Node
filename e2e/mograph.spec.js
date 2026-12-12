@@ -1,5 +1,70 @@
 import { test, expect } from "@playwright/test";
 import { openFixture } from "./helpers.mjs";
+import ffmpeg from "ffmpeg-static";
+import { fileURLToPath } from "node:url";
+import { timeSlicePreview } from "../server/routes/timeSlice.js";
+
+test("TimeSlice uses connected videos, preserves settings and runs independently of Face Director", async ({ page }) => {
+  const source = id => ({ id, type:"video", x:0, y:id==="a"?0:550, data:{title:id, resultUrl:"/outputs/e2e/"+id+".mp4"} });
+  const fixture = { nodes:[source("a"),source("b"),{id:"mo",type:"mograph",x:430,y:20,data:{
+    title:"MoGraph",moGraphTool:"TimeSlice",moGraphMode:"fal",timeSlice:{effect:"Dual",slices:17}}}],
+    edges:["a","b"].map((id,i)=>({id,from:{nodeId:id,port:"videoOut"},to:{nodeId:"mo",port:i?"videoBIn":"videoIn"}})),
+    groups:[],viewport:{x:10,y:10,scale:.85} };
+  const { errors } = await openFixture(page,{fixture});
+  const card = page.locator(".mograph-body");
+  const editor = page.getByRole("dialog",{name:"TimeSlice editor"});
+  const filePath=fileURLToPath(new URL("./.generated/motion.mp4",import.meta.url));
+  await page.route("**/api/mograph/timeslice-preview",async route=>{
+    const sheet=await timeSlicePreview(route.request().postDataJSON(),{ffmpeg,resolveAsset:async()=>({filePath}),probeVideoFile:async()=>({fps:24,num_frames:48})});
+    return route.fulfill({json:sheet});
+  });
+  await expect(card.getByLabel("MoGraph tool")).toHaveValue("TimeSlice");
+  await card.getByRole("button",{name:/Open TimeSlice/}).click();
+  await expect(editor.getByLabel("Slices", {exact:true})).toHaveValue("17");
+  await expect(editor.getByLabel("Pattern",{exact:true})).toBeVisible();
+  const screen=editor.getByLabel("TimeSlice live preview");
+  await expect(screen).toBeVisible();
+  const pixels=()=>screen.evaluate(canvas=>canvas.toDataURL());
+  const initial=await pixels();
+  await expect.poll(async()=>(await pixels())!==initial).toBe(true);
+  await editor.getByRole("button",{name:"Pause"}).click();
+  await editor.getByLabel("Preview frame").fill("12");
+  await expect(editor.locator(".slice-transport output")).toHaveText("13 / 48");
+  const paused=await pixels();
+  await editor.getByLabel("Angle (°) slider",{exact:true}).fill("90");
+  await expect.poll(async()=>(await pixels())!==paused).toBe(true);
+  const beforeShuffle=await pixels();
+  await editor.getByRole("button",{name:"Randomize slices"}).click();
+  const shuffledCount=await editor.getByLabel("Slices",{exact:true}).inputValue();
+  const shuffledAngle=await editor.getByLabel("Angle (°)",{exact:true}).inputValue();
+  expect(shuffledCount).not.toBe("17");
+  expect(shuffledAngle).not.toBe("90");
+  await expect(editor.getByLabel("Effect",{exact:true})).toHaveValue("Dual");
+  await expect(editor.locator(".slice-transport output")).toHaveText("13 / 48");
+  await expect.poll(async()=>(await pixels())!==beforeShuffle).toBe(true);
+  await editor.getByRole("button",{name:"Apply"}).click();
+  let submission;
+  await page.route("**/api/node/mograph",route=>{
+    submission=route.request().postDataBuffer().toString("utf8");
+    return route.fulfill({json:{item:{type:"video",url:"/outputs/e2e/sliced.mp4",fileName:"sliced.mp4"}}});
+  });
+  await card.locator(".run-node-button").click();
+  await expect.poll(()=>submission).toContain("/outputs/e2e/b.mp4");
+  expect(submission).toContain('"slices":'+shuffledCount);
+  await card.getByLabel("MoGraph tool").selectOption("Face Director");
+  await expect(card.locator(".mograph-open")).toBeVisible();
+  await card.getByLabel("MoGraph tool").selectOption("TimeSlice");
+  await expect(card.locator(".run-node-button")).toBeEnabled();
+  await card.getByRole("button",{name:/Open TimeSlice/}).click();
+  await expect(editor.getByLabel("Angle (°)",{exact:true})).toHaveValue(shuffledAngle);
+  await expect(editor.getByLabel("Slices",{exact:true})).toHaveValue(shuffledCount);
+  await editor.getByLabel("Effect",{exact:true}).selectOption("Wave");
+  await expect(editor.getByLabel("Wave speed",{exact:true})).toBeVisible();
+  await expect(editor.getByLabel("Pattern")).toHaveCount(0);
+  await editor.getByRole("button",{name:"Cancel"}).click();
+  await expect(card.getByRole("button",{name:"Open TimeSlice · Dual"})).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("MoGraph opens Face Director, applies depth and audio curves and keeps results in the node", async ({ page }) => {
   const fixture = {
@@ -30,9 +95,11 @@ test("MoGraph opens Face Director, applies depth and audio curves and keeps resu
     forms.push(form);
     return route.fulfill({ json: { item: { type: "video", label: "Control map", fileName: "motion.mp4", url: "/outputs/e2e/motion.mp4" } } });
   });
-  await card.getByText("+ Audio input").click();
+  const audioRow = n => card.locator(".node-row").filter({ has: page.getByText("Audio " + n, {exact:true}) });
+  await expect(audioRow(2).getByRole("button", {name:"Remove last audio input"})).toBeDisabled();
+  await audioRow(2).getByRole("button", {name:"Add audio input"}).click();
   await expect(card.locator(".mograph-track")).toHaveCount(3);
-  await card.getByText("− Audio 3").click();
+  await audioRow(3).getByRole("button", {name:"Remove last audio input"}).click();
   await expect(card.locator(".mograph-track")).toHaveCount(2);
   await card.locator(".mograph-open").click();
   await expect(editor.locator("#depthState")).toContainText("Connected map");

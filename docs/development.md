@@ -4,6 +4,8 @@ This is the practical build and verification guide for agents and developers. Re
 
 ## Checking MoGraph
 
+For TimeSlice, run `node --test test/timeSlice.test.js` to verify pixel sampling, mattes and MP4 encoding, and the MoGraph browser fixture to verify tool selection and execution. Check `routes.mographTimeSlice` on the API serving the editor.
+
 Run `node --test test/mograph.test.js`, build, then run `npm run test:browser -- e2e/mograph.spec.js`. The browser fixture exercises real tracking with mocked generation. Restart an already running API from Settings after adding the route and verify `routes.mograph` on `/api/health`. Use the sample portrait and Control map for a no-cost integration check.
 
 ## Prerequisites

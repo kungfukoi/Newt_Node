@@ -6,6 +6,8 @@ import { NodeRow, OutputPortRow } from "./NodePorts.jsx";
 import { ResultPane } from "./MediaViews.jsx";
 import { maxAudioTracks } from "../nodeRunners/mograph.js";
 import "./mograph.css";
+import TimeSliceEditor from "./TimeSliceEditor.jsx";
+import { slicePorts } from "../timeSlice.js";
 
 export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun, onPreviewOpen, ...ports }) {
   const [editing, setEditing] = React.useState(false);
@@ -13,8 +15,12 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
   const patch = value => onUpdate(node.id, value);
   const busy = ["running", "uploading"].includes(d.status);
   const results = d.resultItems || [];
-  const count = config.input.length - 2;
-  const last = config.input.at(-1).id;
+  const slicing = d.moGraphTool === "TimeSlice";
+  const sliceIds = slicePorts(d).map(p => p.id);
+  const activePorts = config.input.filter(p => sliceIds.includes(p.id) === slicing);
+  const inactiveWires = config.input.filter(p => !activePorts.includes(p) && ports.connectedPortKeys.has(node.id+":"+p.id));
+  const count = activePorts.length - 2;
+  const last = activePorts.at(-1).id;
   function trackSummary(port) {
     const names = inputs.audioTracks.filter(track => track.port === port).map(track => track.name);
     const summary = names.length > 1 ? names.length + " tracks · " + names.join(", ") : names[0] || "Optional driver";
@@ -25,7 +31,7 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
     && !d.moGraphTake?.tracks?.fx?.some(fx => fx.track?.split(":")[0] === last);
   const selectedAudio = d.moGraphOutputAudio || "";
   const { ratio, resolution, width, height } = outputFormat(d.moGraphOutputFormat);
-  const paid = d.moGraphMode === "fal";
+  const paid = !slicing && d.moGraphMode === "fal";
   const frames = d.moGraphTake?.n || 121;
   const seconds = (frames - 1) / 24;
   const quoteKey = [ratio, resolution, frames].join("/");
@@ -55,18 +61,29 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
     <ResultPane label="Run MoGraph to see video" resultItems={results} selectedIndex={d.selectedResultIndex || 0}
       type="video" status={d.status} error={d.error} sourceNodeId={node.id} sourcePort="videoOut"
       onSelectResult={i => patch({ selectedResultIndex: i, resultUrl: results[i]?.url || "" })} onPreviewOpen={onPreviewOpen} />
-    <NodeRow label="Tool"><select aria-label="MoGraph tool"><option>Face Director</option></select></NodeRow>
-    {config.input.map(p => <NodeRow key={p.id} label={p.label} node={node} inputPort={p} {...ports}>
+    <NodeRow label="Tool"><select aria-label="MoGraph tool" value={slicing ? "TimeSlice" : "Face Director"} disabled={busy}
+      onChange={e => patch({ moGraphTool: e.target.value })}><option>Face Director</option><option>TimeSlice</option></select></NodeRow>
+    {slicing ? <>
+      {activePorts.map(p => <NodeRow key={p.id} label={p.label} node={node} inputPort={p} {...ports}>
+        {inputs[p.id] ? "Connected" : p.id === "sliceMaskIn" ? "Optional image or video" : p.id === "videoBIn" ? "Used by Dual" : "Connect video"}
+      </NodeRow>)}
+      <button type="button" className="mograph-open" disabled={busy} onClick={()=>setEditing(true)}>Open TimeSlice · {d.timeSlice?.effect || "Cascade"}</button>
+      {inputs.missing && <p className="utility-model-description">{inputs.missing}</p>}
+    </> : <>
+    {activePorts.map(p => <NodeRow key={p.id} label={p.label} node={node} inputPort={p} {...ports}>
       {p.id === "imageIn" ? inputs.connected ? "Connected image" :
         <label><input type="checkbox" checked={!!d.moGraphSample} disabled={busy} onChange={e => patch({ moGraphSample: e.target.checked })} /> Use sample portrait</label>
         : p.id === "depthIn" ? inputs.depth ? "Connected map" : "Optional image"
-        : trackSummary(p.id)}
+        : <div className="mograph-audio-input">
+          {trackSummary(p.id)}
+          {p.id === last && <>
+            <button type="button" aria-label="Add audio input" title="Add audio input" disabled={busy || count >= maxAudioTracks}
+              onClick={() => patch({ moGraphAudioCount: count + 1 })}>+</button>
+            <button type="button" aria-label="Remove last audio input" title="Remove the last unused audio input" disabled={busy || !canRemove}
+              onClick={() => patch({ moGraphAudioCount: count - 1 })}>−</button>
+          </>}
+        </div>}
     </NodeRow>)}
-    <div className="mograph-ports">
-      <button type="button" disabled={busy || count >= maxAudioTracks} onClick={() => patch({ moGraphAudioCount: count + 1 })}>+ Audio input</button>
-      {count > 1 && <button type="button" disabled={busy || !canRemove} title="Remove the last unused audio input"
-        onClick={() => patch({ moGraphAudioCount: count - 1 })}>− Audio {count}</button>}
-    </div>
     <button type="button" className="mograph-open" disabled={busy || !!inputs.missing} title={inputs.missing}
       onClick={() => setEditing(true)}>Open Face Director · {seconds}s</button>
     <NodeRow label="Output"><select aria-label="MoGraph output" disabled={busy} value={d.moGraphMode || "Control"}
@@ -102,10 +119,16 @@ export default function MoGraphNodeBody({ node, config, inputs, onUpdate, onRun,
         disabled={busy} onChange={e => patch({ prompt: e.target.value })} /></NodeRow>
     </details>
     {paid && quote?.error && <p className="utility-model-description">{quote.error} <button type="button" onClick={refreshQuote}>Refresh estimate</button></p>}
+    </>}
+    {inactiveWires.map(p => <NodeRow key={p.id} label={p.label} node={node} inputPort={p} {...ports}>Inactive in this tool</NodeRow>)}
     <OutputPortRow node={node} port={config.output[0]} {...ports} />
     <button type="button" className="run-node-button" disabled={busy || !!inputs.missing || !!inputs.missingSoundtrack || (paid && !estimateUsd)} title={inputs.missingSoundtrack || inputs.missing}
       onClick={() => onRun(node, paid ? { moGraphEstimateUsd: estimateUsd } : {})}>{busy ? d.moGraphProgress || "Preparing…" : paid ? "Run · fal" + estimate : "Run"}</button>
-    {editing && createPortal(<div className="mograph-modal" role="dialog" aria-modal="true" aria-label="Face Director"
+    {editing && slicing && createPortal(<TimeSliceEditor inputs={inputs} initial={d.timeSlice} onClose={settings=>{
+      if (settings) patch({timeSlice:settings});
+      setEditing(false);
+    }} />,document.body)}
+    {editing && !slicing && createPortal(<div className="mograph-modal" role="dialog" aria-modal="true" aria-label="Face Director"
       onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
       <iframe title="Face Director" src="/mograph/index.html" onLoad={initialize} />
     </div>, document.body)}

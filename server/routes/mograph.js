@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { writeFile, rename, rm, stat } from "node:fs/promises";
 import multer from "multer";
+import { renderTimeSlice, timeSlicePreview } from "./timeSlice.js";
 import { createSingleSubmissionFalClient } from "../fal-single-submission.js";
 
 const runFile = promisify(execFile);
@@ -94,6 +95,12 @@ async function encode(ffmpeg, buffer, n, size, still = false, audioPath = "", co
 }
 
 export function registerMoGraphRoutes(app, services) {
+  app.post("/api/mograph/timeslice-preview", async (req, res) => {
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    try { res.json(await timeSlicePreview(req.body, services, controller.signal)); }
+    catch (error) { if (!res.destroyed) res.status(400).json({ error:error.message }); }
+  });
   app.get("/api/mograph/price", async (req, res) => {
     try {
       await services.refresh();
@@ -107,6 +114,15 @@ export function registerMoGraphRoutes(app, services) {
     try {
       const { body } = req;
       const mode = body.mode;
+      if (mode === "TimeSlice") {
+        const controller = new AbortController();
+        const stop = () => controller.abort();
+        res.once("close", stop);
+        try {
+          const item = await renderTimeSlice(body, services, controller.signal);
+          return res.json({ item });
+        } finally { res.off("close", stop); }
+      }
       const audioCopy = mode === "Soundtrack";
       const eyeCopy = mode === "OpenEyes";
       const n = audioCopy ? null : lengthOfTake(body.n);

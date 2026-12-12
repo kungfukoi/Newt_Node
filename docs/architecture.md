@@ -1,6 +1,8 @@
 # NewtNode Architecture
 
-MoGraph serializes one output audio source ID separately from the monitor and motion drivers. The server resolves the selected local track, checks for audio before provider submission and replaces any existing audio with one AAC stream after local rendering or provider download. Soundtrack copies skip provider and pose execution.
+MoGraph’s tool selector stores the Face Director take and TimeSlice settings separately. TimeSlice resolves managed clip and mask URLs on the server, decodes temporary raw frames with FFmpeg, samples horizontal strips in a CPU worker and publishes the encoded MP4 through the existing result and history paths. The tools share the video output.
+
+Face Director serializes one output audio source ID separately from the monitor and motion drivers. The server resolves the selected local track, checks for audio before provider submission and replaces any existing audio with one AAC stream after local rendering or provider download. Soundtrack copies skip provider and pose execution.
 
 Face Director stores audio assignments by MoGraph input port, source node and source port. Every connected wire is selectable. `public/mograph/routing.mjs` binds them to 24 fps energy curves at preview and render time. Curves and audio data stay out of workflow snapshots. Each Motion FX layer resolves its own input. The Listen selection only controls playback and the displayed waveform.
 

@@ -384,6 +384,12 @@ export const uiStateApi = {
 };
 
 export const moGraphApi = {
+  async slicePreview(body, signal) {
+    const { response, data } = await fetchJsonApi("/api/mograph/timeslice-preview", { ...jsonBody(body),signal },
+      "Load TimeSlice preview", { retryLocalApi:false });
+    ensureOk(response, data, "Could not load the TimeSlice preview.");
+    return data;
+  },
   quote: (n, format) => getJson("/api/mograph/price?" + new URLSearchParams({ n, ...format }), "Could not verify fal pricing."),
   async render(form) {
     const { response, data } = await fetchJsonApi("/api/node/mograph", { method: "POST", body: form },

@@ -27,6 +27,8 @@ try {
     });
   }
   await cp(path.join(root, "package.json"), path.join(sandbox, "package.json"));
+  await mkdir(path.join(sandbox, "public", "mograph"), { recursive:true });
+  await cp(path.join(root,"public","mograph","output-format.mjs"),path.join(sandbox,"public","mograph","output-format.mjs"));
   await symlink(path.join(root, "node_modules"), path.join(sandbox, "node_modules"), process.platform === "win32" ? "junction" : "dir");
   await mkdir(path.join(sandbox, "server", "data"), { recursive: true });
   await mkdir(path.join(sandbox, "outputs"), { recursive: true });

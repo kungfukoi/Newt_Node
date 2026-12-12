@@ -1441,6 +1441,8 @@ function buildHealthPayload() {
       wan22VacePose: true,
       mograph: true,
       mographSoundtrack: true,
+      mographTimeSlice: true,
+      mographTimeSlicePreview: true,
       wan22VaceInpainting: true,
       composerFrame: true,
       composerPoses: true,

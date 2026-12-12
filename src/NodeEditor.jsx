@@ -52,6 +52,7 @@ import { isRetiredUtilityVideoModel } from "./modelOptions.js";
 import { runKeyer } from "./nodeRunners/keyer.js";
 import { Activity as MoGraphIcon } from "lucide-react";
 import { runMoGraph, moGraphInputs, moGraphAudioPorts } from "./nodeRunners/mograph.js";
+import { slicePorts } from "./timeSlice.js";
 const MoGraphNodeBody = React.lazy(() => import("./components/MoGraphNodeBody.jsx"));
 import { audioInputEnabled, audioModelDefaults, normalizeAudioModelData } from "./audioModel.js";
 import { runAudioModelGeneration } from "./nodeRunners/audioModels.js";
@@ -6400,6 +6401,10 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
 
   function preferredAutoInputPorts(source, from, target) {
     const outputKind = autoConnectionOutputKind(source, from);
+    if (target.type === "mograph" && target.data.moGraphTool === "TimeSlice") {
+      return slicePorts(target.data).filter(p => acceptedInputPortKinds(target, p.id).includes(outputKind)
+        && !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === p.id)).map(p => p.id);
+    }
     if (target.type === "mograph" && outputKind === "audio") {
       const ports = moGraphAudioPorts(target).map(p => p.id);
       const unused = ports.filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
@@ -21353,7 +21358,7 @@ function visiblePortIdsForNode(node) {
 }
 
 function inputPortDefinitionsForNode(node) {
-  if (node?.type === "mograph") return [...getNodeConfig("mograph").input.slice(0, 2), ...moGraphAudioPorts(node, portColors.audio)];
+  if (node?.type === "mograph") return [...getNodeConfig("mograph").input.slice(0, 2), ...moGraphAudioPorts(node, portColors.audio), ...slicePorts(node.data, portColors)];
   if (isKeyerNode(node)) return getNodeConfig("keyer").input;
   const basePorts = getNodeConfig(node?.type)?.input || [];
   if (node?.type === "batch" && node.data?.batchMediaType) return basePorts.filter(port => port.id === batchInputPorts[batchMediaType(node)]);
@@ -21429,6 +21434,11 @@ function inputPortIdsForNode(node) {
 }
 
 function activeInputPortIdsForNode(node) {
+  if (node?.type === "mograph") {
+    const slicing = node.data?.moGraphTool === "TimeSlice";
+    const ids = slicePorts(node.data).map(p => p.id);
+    return inputPortIdsForNode(node).filter(id => ids.includes(id) === slicing);
+  }
   if (isKeyerNode(node)) return ["videoIn", ...(node.data.keyerMode === "first" ? ["firstHintIn"] : node.data.keyerMode === "video" ? ["hintVideoIn"] : [])];
   if (node?.type === "audioModel") return inputPortIdsForNode(node).filter(port => audioInputEnabled(node.data.audioMode, port));
   if (node?.type === "utility") {
@@ -21490,6 +21500,7 @@ function portKindForNodePort(node, portId, role) {
 }
 
 function acceptedInputPortKinds(node, portId) {
+  if (node?.type === "mograph" && portId === "sliceMaskIn") return ["image", "video"];
   if (node?.type === "utility" && node.data?.utilityMode === "video" && isUtilityCompositeVideoModel(node.data?.utilityVideoModel) && isCompositeLayerPort(node.data, portId)) return ["image", "video"];
   const inputKind = portKindForNodePort(node, portId, "input");
   if (inputKind === "preview") return ["image", "video", "audio", "model3d", "transfer", "character"];

@@ -17,6 +17,12 @@ export function moGraphInputs(node, incoming, urlFor) {
     return item ? urlFor(item.source, item.edge) || "" : null;
   };
   const image = connected("imageIn");
+  if (node.data.moGraphTool === "TimeSlice") {
+    const videoIn = connected("videoIn"), videoBIn = connected("videoBIn"), sliceMaskIn = connected("sliceMaskIn");
+    const missing = !videoIn ? "Connect a source clip to Video A." : node.data.timeSlice?.effect === "Dual" && !videoBIn
+      ? "Connect a second clip to Video B for Dual." : sliceMaskIn === "" ? "The connected mask is empty." : "";
+    return { videoIn, videoBIn, sliceMaskIn, missing, audioTracks: [] };
+  }
   const portrait = image ?? (node.data.moGraphSample ? "/mograph/Mara.png" : "");
   const depth = connected("depthIn");
   // Audio handles allow several incoming wires. Identify a stem by its source,
@@ -52,6 +58,17 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
     return form;
   };
   const selected = node.data.resultItems?.[node.data.selectedResultIndex || 0];
+  if (node.data.moGraphTool === "TimeSlice") {
+    if (inputs.missing) throw new Error(inputs.missing);
+    const form = makeForm();
+    form.append("mode", "TimeSlice");
+    form.append("settings", JSON.stringify(node.data.timeSlice || {}));
+    form.append("videoA", inputs.videoIn);
+    if (node.data.timeSlice?.effect === "Dual") form.append("videoB", inputs.videoBIn);
+    if (inputs.sliceMaskIn) form.append("mask", inputs.sliceMaskIn);
+    update({ moGraphProgress: "Rendering TimeSlice locally…" });
+    return { item: await moGraphApi.render(form) };
+  }
   async function restoreEyes(source) {
     if (!source?.url) throw new Error("Select a saved MoGraph result.");
     update({ moGraphProgress: "Finding open eyes…" });

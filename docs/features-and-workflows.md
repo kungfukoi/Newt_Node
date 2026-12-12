@@ -48,6 +48,16 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 
 Choose **File → Import as Canvases…** and select a NewtNode workflow JSON. Each source canvas gets a separate tab named for the workflow and canvas. Older single-canvas workflows open in one new tab. Switch back to any existing tab to continue editing it. Save the current project to keep the imported tabs.
 
+### MoGraph TimeSlice
+
+In the TimeSlice editor, click **Randomize slices** to audition a different slice count, angle and spacing in the live preview. Dual also shuffles the A/B pattern. Click again for another layout or **Apply** to keep it.
+
+Choose **TimeSlice** in MoGraph’s **Tool** dropdown, connect a clip to **Video A**, and click **Open TimeSlice**. The preview loops as you adjust the controls. Pause or scrub to inspect a frame. The editor prepares smaller preview frames once per source; long clips use sampled frames. **Apply** saves your settings to the node, and **Run** renders at source resolution. **Cascade** offsets adjacent bands in time, **Wave** moves a ripple through the clip, and **Dual** interleaves bands from A and B. Dual uses the shorter clip’s frame count and fits B to A’s dimensions. For a horizontal slit-scan, start with Cascade, 20 slices, 90°, and a one-frame offset.
+
+Under **Slice settings**, adjust spacing, soften the boundaries with **Edge blend**, or set a seed for repeatable random spacing. Cascade and Dual can animate the slice count, angle and offsets. **Loop** wraps time, **Ping pong** reverses it at the ends, and **Trim** shortens the result. A white mask applies the effect, black preserves Video A, and gray blends the two. A still or moving mask can drive the effect.
+
+**Sliced video** keeps Video A’s audio and frame rate. Choose **Slice edges** for a boundary matte or **Mask** for the applied matte. Each run adds an MP4 to MoGraph’s results and the selected result feeds **Video** downstream. The renderer uses local CPU, FFmpeg and temporary disk space proportional to the decoded clip sizes. [SYSTMS TimeSlice reference](https://github.com/systms-ai/TimeSlice-Nodes)
+
 ### MoGraph and Face Director
 
 **Eyebrow Wave** animates only the brows. At the default **Vertical offset** of 0%, the downward sweep leaves room above each upper eyelid. Positive values lower the entire wave and can carry it below the eyes. Negative values raise it. The percentage is relative to the distance between the eyes. Eye keys and audio assignments still control intentional blinks. Preview the wave in **Control** before a paid render. Each Motion FX layer has a numbered timeline row with its template name. Click its clip to edit the layer.
@@ -56,7 +66,7 @@ Face Director automatically saves an eye-corrected copy with its original audio 
 
 In **Eyes → Blinking**, **Keys first** gives eye keyframes and blink audio assignments priority over template blinks. **Keep open** suppresses all blinks in the guide without deleting keys or audio assignments. **Allow FX** lets templates such as **Strong Wink** add blinks. The automatic fal prompt follows these settings, though generated video may vary.
 
-Connect several Audio nodes to the same MoGraph audio input. The card shows the track count and Face Director lists each source by name in Audio routing, Listen, Motion FX and Curve Shaper. Select **+ Audio input** for separate sockets if useful. Use stems that start at the same time. Assignments follow their source on that input when wires change order.
+Connect several Audio nodes to the same MoGraph audio input. The card shows the track count and Face Director lists each source by name in Audio routing, Listen, Motion FX and Curve Shaper. Use **+** on the last audio input row to add a socket, or **−** to remove an unused one. Use stems that start at the same time. Assignments follow their source on that input when wires change order.
 
 Open **Audio routing** in Face Director, pick a track and a control, and click **Assign**. For example, route kick to Nod, snare to Lift L and bass to Turn. A track can drive several controls. Each control accepts one live assignment. Change strength or click Curve to shape the response, offset its timing or add it to existing keys. Replacement preserves the original keys underneath. Mute or remove the assignment to see the keyed performance again. For independent right brow control, set brow symmetry to Independent.
 

@@ -8,8 +8,32 @@
 .mograph-body input[type=checkbox] { accent-color: #f0c83b; }
 .mograph-body .node-row select { width: 100%; }
 .mograph-track { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: #e3e0da; }
-.mograph-ports { display: flex; gap: 6px; margin-bottom: 9px; }
-.mograph-ports button { flex: 1; background: #252525; border: 1px solid #414141; color: #ddd; font-size: 12px; padding: 5px; border-radius: 6px; cursor: pointer; }
-.mograph-ports button:disabled { opacity: .45; cursor: default; }
+.mograph-audio-input { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.mograph-audio-input .mograph-track { flex: 1; min-width: 0; }
+.mograph-audio-input button { flex: 0 0 22px; height: 22px; padding: 0; background: #252525; border: 1px solid #414141; border-radius: 4px; color: #ddd; font-size: 14px; cursor: pointer; }
+.mograph-audio-input button:disabled { opacity: .45; cursor: default; }
 .mograph-body .mograph-audio-copy { font-size: 12px; margin: 0 0 7px; }
 .mograph-body .node-row select { text-overflow: ellipsis; }
+.slice-editor{position:fixed;inset:0;width:min(1400px,96vw);max-width:96vw;height:min(900px,92dvh);max-height:92dvh;margin:auto;padding:0;color:#eee;background:#171719;border:1px solid #454548;border-radius:10px;color-scheme:dark;font:13px/1.4 Inter,system-ui,sans-serif}
+.slice-editor[open]{display:flex;flex-direction:column}
+.slice-editor::backdrop{background:#000b}
+.slice-editor header,.slice-transport,.slice-editor header div,.slice-number{display:flex;align-items:center;gap:8px}
+.slice-editor header{justify-content:space-between;border-bottom:1px solid #39393b;padding:10px 14px}
+.slice-editor h2{font-size:16px;margin:0}
+.slice-editor button,.slice-editor select,.slice-editor input[type=number]{background:#28282a;border:1px solid #454548;border-radius:4px;color:inherit;padding:4px 7px;font:inherit}
+.slice-editor button{cursor:pointer}.slice-editor button:disabled{opacity:.5}
+.slice-editor .slice-apply{color:#161611;background:#f0c83b;border-color:#f0c83b}
+.slice-workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(245px,26vw,330px);min-height:0;flex:1}
+.slice-workspace aside{padding:14px 12px;overflow:auto;border-left:1px solid #39393b}
+.slice-editor .slice-randomize{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;font-size:12px}
+.slice-editor .node-row{display:grid;grid-template-columns:minmax(86px,.9fr) minmax(0,1.2fr);align-items:center;gap:8px;font-size:12px;margin:0 0 8px}
+.slice-editor .slice-number input[type=number]{width:57px;max-width:100%}
+.slice-editor select,.slice-number input[type=range]{width:100%;min-width:0}
+.slice-editor input{accent-color:#f0c83b}
+.slice-editor details{margin-top:12px}.slice-editor summary{color:#f0c83b;cursor:pointer;margin-bottom:9px}
+.slice-monitor{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px;gap:8px}
+.slice-screen{display:grid;place-items:center;min-height:0;flex:1;background:#0c0c0d;border-radius:5px}
+.slice-screen canvas{width:100%;height:100%;min-height:0;object-fit:contain}
+.slice-screen p{padding:12px;color:#c6c6c8}.slice-screen button{margin-left:8px}
+.slice-transport input{flex:1;min-width:0}.slice-transport output,.slice-monitor small{color:#bcbcbf;font-variant-numeric:tabular-nums}
+@media(max-width:720px){.slice-workspace{grid-template-columns:1fr;grid-template-rows:minmax(200px,1fr) minmax(0,38%)}.slice-workspace aside{border-top:1px solid #39393b}}
