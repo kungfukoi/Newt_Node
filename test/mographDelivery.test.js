@@ -12,7 +12,7 @@ import ffprobe from "@ffprobe-installer/ffprobe";
 import express from "express";
 import { registerMoGraphRoutes } from "../server/routes/mograph.js";
 
-test("Face Director encodes the selected delivery dimensions for guides and photographic overlays", async () => {
+test("MoGraph encodes the selected delivery dimensions for guides and photographic overlays", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "newt-mograph-"));
   const filePath = path.join(dir, "motion.mp4");
   const history = [];
@@ -30,8 +30,8 @@ test("Face Director encodes the selected delivery dimensions for guides and phot
   const server = app.listen(0,"127.0.0.1");
   try {
     await once(server,"listening");
-    for (const [resolution,ratio,width,height,codec] of [
-      ["1080p","16:9",1920,1080,"png"], ["1080p","9:16",1080,1920,"jpeg"], ["4K","16:9",3840,2160,"png"]
+    for (const [resolution,ratio,width,height,codec,tool] of [
+      ["640 px","1:1",640,640,"jpeg","Warp Director"], ["1080p","16:9",1920,1080,"png"], ["1080p","9:16",1080,1920,"jpeg"], ["4K","16:9",3840,2160,"png"]
     ]) {
       const picture = sharp({create:{width,height,channels:3,background:"#399074"}});
       const frame = await picture.toFormat(codec).toBuffer();
@@ -39,12 +39,14 @@ test("Face Director encodes the selected delivery dimensions for guides and phot
       const packed = codec === "jpeg" ? Buffer.concat([header,frame]) : frame;
       const form = new FormData();
       for (const [key,value] of Object.entries({ratio,resolution,n:73,frameCodec:codec,mode:codec === "jpeg" ? "Overlay" : "Control"})) form.set(key,String(value));
+      if (tool) form.set("tool",tool);
       form.set("frames", new Blob(Array(73).fill(packed)), "frames.bin");
       const response = await fetch("http://127.0.0.1:"+server.address().port+"/api/node/mograph",{method:"POST",body:form});
       const data = await response.json();
       assert.equal(response.status,200,data.error);
       assert.deepEqual(data.item.video,{width,height,fps:24,num_frames:73});
       assert.equal(history.at(-1).settings.height,height);
+      assert.equal(history.at(-1).mode,tool || "Face Director");
     }
   } finally {
     server.closeAllConnections();

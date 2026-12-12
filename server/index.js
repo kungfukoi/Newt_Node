@@ -1440,6 +1440,7 @@ function buildHealthPayload() {
       wan22VaceDepth: true,
       wan22VacePose: true,
       mograph: true,
+      mographWarp: true,
       mographSoundtrack: true,
       mographTimeSlice: true,
       mographTimeSlicePreview: true,

@@ -32,7 +32,7 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 | Frame It | `frameIt` | Legacy load-only | Legacy standalone figure-framing node; new work uses Composer modes. |
 | Director | `skillDirector` | Current palette | Build staged scene packages, camera direction and shot lists; use per-scene Approach and audio policy. |
 | Edit | `edit` | Current palette | Apply local image/video transforms, crop, timing, color, effects, text and supported inpainting workflows. |
-| MoGraph | `mograph` | Current palette | Direct a portrait with Face Director, export a motion guide or generate with fal. |
+| MoGraph | `mograph` | Current palette | Animate portraits or still images with Face Director and Warp Director, or remap video time with TimeSlice. |
 | Timeline | `assembly` | Current palette | Assemble media-bin assets into multitrack video/audio with local FFmpeg rendering. |
 | Storyboard | `storyboard` | Current palette | Plan and generate panels; revise, protect, restore versions, review and export. |
 | Image | `image` | Current palette | Load image media and expose it downstream. |
@@ -47,6 +47,14 @@ The table follows `src/nodeRegistry.js` order. Legacy load-only nodes remain val
 ### Import a workflow into the current project
 
 Choose **File → Import as Canvases…** and select a NewtNode workflow JSON. Each source canvas gets a separate tab named for the workflow and canvas. Older single-canvas workflows open in one new tab. Switch back to any existing tab to continue editing it. Save the current project to keep the imported tabs.
+
+### MoGraph Warp Director
+
+Choose **Warp Director**, connect an image and open the editor. Click to place a point or choose a layout first. **Rows** adds concentric rings and **Columns** sets the number of points per ring. **Radius** sets the first ring’s distance, **Spacing** separates rings and **Arc** goes from a single ray at 0° to a full circle at 360°. Drag the center to place the cloud. These edits change its rest shape.
+
+Scrub the timeline and Shift-drag the center to key the whole cloud, or drag a dot to key just that point. Motion sliders add keys automatically. Drag diamonds to retime keys. **Row delay** offsets successive rings in frames, so dragging a delayed point edits the earlier key driving it. Try **Ripple** with **Pulse**. Motion presets replace the selected cloud’s keys. **Save cloud preset** keeps a reusable copy with this node. Audio drivers can shape motion independently of **Listen** and the single **Output audio** track.
+
+**Draw region** restricts deformation to a fixed outline on the still. An optional grayscale **Warp mask** multiplies that selection. White allows full movement and black holds pixels still. **Edit** shows handles. **Overlay** previews the clean warped image. Apply to node, then use **Image overlay** for the local animated MP4, **Control map** for point positions or **3D rig** for the displaced mesh. The paid **LTX 2.3 Quality · fal** option uses the original image and clean warped clip as references. The generated result may differ from the exact local deformation.
 
 ### MoGraph TimeSlice
 

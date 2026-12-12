@@ -1,6 +1,6 @@
 # NewtNode Architecture
 
-MoGraph’s tool selector stores the Face Director take and TimeSlice settings separately. TimeSlice resolves managed clip and mask URLs on the server, decodes temporary raw frames with FFmpeg, samples horizontal strips in a CPU worker and publishes the encoded MP4 through the existing result and history paths. The tools share the video output.
+MoGraph’s tool selector stores the Face Director take, Warp Director take and TimeSlice settings separately. Warp Director stores normalized cloud centers, shape settings, keyed offsets, audio assignments, presets and an optional polygon in `warpTake`. Preview and export share `public/mograph/warp.mjs` and `warp-render.mjs`. They sample an inverse displacement field on the input image, limited by the polygon and grayscale mask. Local outputs use the MoGraph encoder. Warp sends the animated image as the LTX reference video with the original still, leaving control preprocessing to fal. TimeSlice resolves managed clip and mask URLs on the server, decodes temporary raw frames with FFmpeg, samples horizontal strips in a CPU worker and publishes the encoded MP4 through the existing result and history paths. The tools share the video output.
 
 Face Director serializes one output audio source ID separately from the monitor and motion drivers. The server resolves the selected local track, checks for audio before provider submission and replaces any existing audio with one AAC stream after local rendering or provider download. Soundtrack copies skip provider and pose execution.
 

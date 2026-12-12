@@ -4,6 +4,110 @@ import ffmpeg from "ffmpeg-static";
 import { fileURLToPath } from "node:url";
 import { timeSlicePreview } from "../server/routes/timeSlice.js";
 
+test("Warp Director keys individual pins and confines motion to the drawn boundary", async ({page})=>{
+  const fixture={nodes:[{id:"mo",type:"mograph",x:100,y:10,data:{title:"MoGraph",moGraphTool:"Warp Director",moGraphSample:true}}],
+    edges:[],groups:[],viewport:{x:20,y:20,scale:.8}};
+  const {errors}=await openFixture(page,{fixture});
+  await page.locator(".mograph-open").click();
+  const editor=page.frameLocator(".mograph-modal iframe");
+  const screen=editor.locator("#screen");
+  await expect(editor.locator("#state")).toHaveText("Edit");
+  await screen.click();
+  await editor.locator("#rowsRange").fill("1");
+  await expect(editor.locator("#count")).toHaveText("13 pts");
+  const rect=await screen.boundingBox();
+  const edge=Math.min(rect.width,rect.height);
+  const move=(x,y)=>page.mouse.move(rect.x+rect.width/2+x*edge,rect.y+rect.height/2+y*edge,{steps:5});
+  await move(.14,0);
+  await page.mouse.down();
+  await move(.21,.04);
+  await page.mouse.up();
+  await expect(editor.locator(".diamond")).toHaveCount(1);
+  const pixels=()=>screen.evaluate(c=>c.toDataURL());
+  await editor.getByText("Source",{exact:true}).click();
+  const source=await pixels();
+  await editor.getByText("Overlay",{exact:true}).click();
+  expect(await pixels()!==source).toBe(true);
+  await editor.locator("#lasso").click();
+  await move(-.3,-.3);
+  await page.mouse.down();
+  await move(-.25,-.3);
+  await move(-.25,-.2);
+  await move(-.3,-.2);
+  await page.mouse.up();
+  await expect(editor.locator("#clear")).toBeEnabled();
+  await editor.getByText("Overlay",{exact:true}).click();
+  expect(await pixels()===source).toBe(true);
+  await editor.locator("#clear").click();
+  expect(await pixels()!==source).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("Warp Director keeps clouds editable and renders the deformed image independently of Face Director", async ({ page }) => {
+  const fixture = {
+    nodes: [{id:"mix",type:"audio",x:0,y:0,data:{title:"Mix",resultUrl:"/uploads/fixture/speech.wav"}},
+      {id:"mo",type:"mograph",x:440,y:10,data:{title:"MoGraph",moGraphSample:true,moGraphMode:"Rig"}}],
+    edges:[{id:"sound",from:{nodeId:"mix",port:"audioOut"},to:{nodeId:"mo",port:"audioIn"}}],
+    groups:[],viewport:{x:20,y:20,scale:.8}
+  };
+  const {errors} = await openFixture(page,{fixture});
+  const card=page.locator(".mograph-body"), editor=page.frameLocator(".mograph-modal iframe");
+  const tool=card.getByLabel("MoGraph tool"), output=card.locator('[aria-label="MoGraph output"]');
+  const calls=[];
+  await page.route("**/api/mograph/price?*",route=>route.fulfill({json:{usd:1.25}}));
+  await page.route("**/api/node/mograph",route=>{
+    const payload=route.request().postDataBuffer().toString("latin1");
+    calls.push({warp:payload.includes("Warp Director"),paid:payload.includes('filename="portrait.png"'),
+      frames:payload.includes('filename="guide.bin"'),audio:payload.includes("/uploads/fixture/speech.wav")});
+    return route.fulfill({json:{item:{type:"video",url:"/outputs/e2e/warp.mp4",fileName:"warp.mp4"}}});
+  });
+  await tool.selectOption("Warp Director");
+  await expect(output).toHaveValue("Overlay");
+  await expect(card.locator(".run-node-button")).toBeDisabled();
+  await card.locator(".mograph-open").click();
+  const screen=editor.locator("#screen");
+  const pixels=()=>screen.evaluate(c=>c.toDataURL());
+  await editor.locator("#duration").selectOption("73");
+  await editor.getByRole("button",{name:"Ripple",exact:true}).click();
+  await screen.click();
+  await expect(editor.locator("#count")).toHaveText("73 pts");
+  await editor.locator("#arcRange").fill("0");
+  await expect(editor.locator("#count")).toHaveText("5 pts");
+  await editor.locator("#undo").click();
+  await editor.getByRole("button",{name:"Pulse",exact:true}).click();
+  await expect(editor.locator(".diamond")).toHaveCount(5);
+  await editor.getByRole("button",{name:"Source",exact:true}).click();
+  const original=await pixels();
+  await editor.getByRole("button",{name:"Overlay",exact:true}).click();
+  expect((await pixels())===original).toBe(false);
+  await editor.locator("#first").click();
+  expect((await pixels())===original).toBe(true);
+  await editor.locator("#play").click();
+  await expect.poll(async()=>(await pixels())!==original).toBe(true);
+  await editor.locator("#play").click();
+  await editor.getByRole("button",{name:"Edit",exact:true}).click();
+  await editor.locator("#route").click();
+  await editor.locator("#outputAudio").selectOption({index:1});
+  await editor.locator("#save").click();
+  await editor.locator("#apply").click();
+  await tool.selectOption("Face Director");
+  await expect(output).toHaveValue("Rig");
+  await tool.selectOption("Warp Director");
+  await card.locator(".mograph-open").click();
+  await expect(editor.locator("#count")).toHaveText("73 pts");
+  await expect(editor.locator("#saved")).toContainText("Ripple");
+  await expect(editor.locator("#routes")).toContainText("Mix");
+  await editor.locator("#cancel").click();
+  await card.locator(".run-node-button").click();
+  await expect.poll(()=>calls.length,{timeout:30000}).toBe(1);
+  await output.selectOption("fal");
+  await expect(card.locator(".run-node-button")).toContainText("$1.250");
+  await card.locator(".run-node-button").click();
+  await expect.poll(()=>calls.length,{timeout:30000}).toBe(2);
+  expect(calls).toEqual([false,true].map(paid=>({warp:true,paid,frames:true,audio:true})));
+  expect(errors).toEqual([]);
+});
+
 test("TimeSlice uses connected videos, preserves settings and runs independently of Face Director", async ({ page }) => {
   const source = id => ({ id, type:"video", x:0, y:id==="a"?0:550, data:{title:id, resultUrl:"/outputs/e2e/"+id+".mp4"} });
   const fixture = { nodes:[source("a"),source("b"),{id:"mo",type:"mograph",x:430,y:20,data:{

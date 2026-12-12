@@ -1,0 +1,29 @@
+h2{font-size:13px;color:var(--accent)}
+#screen{touch-action:none;cursor:crosshair;width:100%;height:100%}
+#library button,#inspector button{font-size:12px;padding:4px 7px}
+#presets canvas{display:block;margin:auto;width:52px;height:32px}
+#saved .row,#clouds .row,.audio{margin-top:6px;gap:4px}
+#saved .row button:first-child,#clouds button,#labels button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+button.chosen,#presets button.chosen{color:var(--accent);border-color:var(--accent);background:#343020}
+#geometry .control,#motion .control{grid-template-columns:84px minmax(0,1fr) 54px;font-size:12px;gap:5px}
+#inspector input:not([type=range]){padding:4px 5px;background:#101113;border:1px solid #363739;border-radius:4px;font-size:12px}
+#name{flex:1}
+#inspector input[type=range]{background:#48484a}
+#inspector input[type=number]{appearance:textfield}
+#inspector input::-webkit-inner-spin-button{appearance:none}
+#inspector input[type=number]{width:54px;text-align:right}
+#motions{gap:4px;flex-wrap:wrap}
+#motions button{flex:1}
+#motion,.audio select,#routes .row{margin-top:5px}
+.audio{display:block;font-size:12px;color:var(--muted)}
+.audio select,#routes select,dialog select{display:block;color:var(--fg);width:100%;min-width:0;text-overflow:ellipsis}
+#routes .grp{margin-top:6px}
+#labels button{width:100%;border-radius:0;background:transparent;border:0;border-bottom:1px solid var(--line)}
+#labels button.active{color:var(--accent);background:#ffffff07}
+#tracks{max-height:22vh;min-height:calc(2 * var(--track))}
+#grid{--color:var(--accent)}
+#grid .ruler{background:#101113}
+#grid .ruler canvas{width:100%;height:100%}
+#state{white-space:nowrap}
+dialog{width:min(920px,92vw)}
+dialog video{display:block;width:100%;height:60vh;object-fit:contain;background:#101113;margin-top:8px}

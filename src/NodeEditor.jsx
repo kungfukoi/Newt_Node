@@ -51,7 +51,7 @@ import { isKeyerNode, keyerModelName, migrateKeyerNode, normalizeKeyerData, keye
 import { isRetiredUtilityVideoModel } from "./modelOptions.js";
 import { runKeyer } from "./nodeRunners/keyer.js";
 import { Activity as MoGraphIcon } from "lucide-react";
-import { runMoGraph, moGraphInputs, moGraphAudioPorts } from "./nodeRunners/mograph.js";
+import { runMoGraph, moGraphInputs, moGraphAudioPorts, moGraphActivePorts } from "./nodeRunners/mograph.js";
 import { slicePorts } from "./timeSlice.js";
 const MoGraphNodeBody = React.lazy(() => import("./components/MoGraphNodeBody.jsx"));
 import { audioInputEnabled, audioModelDefaults, normalizeAudioModelData } from "./audioModel.js";
@@ -6410,7 +6410,7 @@ export default function NodeEditor({ active = true, libraryRequest, onLibraryReq
       const unused = ports.filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
       return unused.length ? unused : ["audioIn"];
     }
-    if (target.type === "mograph") return (outputKind === "image" ? ["imageIn", "depthIn"] : [])
+    if (target.type === "mograph") return (outputKind === "image" ? ["imageIn", target.data.moGraphTool === "Warp Director" ? "warpMaskIn" : "depthIn"] : [])
       .filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
     if (target.type === "batch" && Object.hasOwn(batchInputPorts, outputKind)) return [batchInputPorts[outputKind]];
     if (isOutpaintNode(target) && outputKind === "image") return outpaintImagePortIds.filter(port => !edgesRef.current.some(edge => edge.to.nodeId === target.id && edge.to.port === port));
@@ -19149,6 +19149,7 @@ function getNodeConfig(type) {
   if (type === "mograph") return { icon: MoGraphIcon, input: [
     { id: "imageIn", label: "Portrait", color: portColors.image },
     { id: "depthIn", label: "Depth", color: portColors.image },
+    { id: "warpMaskIn", label: "Warp mask", color: portColors.image },
     { id: "audioIn", label: "Audio", color: portColors.audio }
   ], output: [{ id: "videoOut", label: "Video", color: portColors.video }] };
   if (type === "keyer") return { icon: Wrench, input: [
@@ -21358,7 +21359,7 @@ function visiblePortIdsForNode(node) {
 }
 
 function inputPortDefinitionsForNode(node) {
-  if (node?.type === "mograph") return [...getNodeConfig("mograph").input.slice(0, 2), ...moGraphAudioPorts(node, portColors.audio), ...slicePorts(node.data, portColors)];
+  if (node?.type === "mograph") return [...getNodeConfig("mograph").input.slice(0, 3), ...moGraphAudioPorts(node, portColors.audio), ...slicePorts(node.data, portColors)];
   if (isKeyerNode(node)) return getNodeConfig("keyer").input;
   const basePorts = getNodeConfig(node?.type)?.input || [];
   if (node?.type === "batch" && node.data?.batchMediaType) return basePorts.filter(port => port.id === batchInputPorts[batchMediaType(node)]);
@@ -21435,9 +21436,7 @@ function inputPortIdsForNode(node) {
 
 function activeInputPortIdsForNode(node) {
   if (node?.type === "mograph") {
-    const slicing = node.data?.moGraphTool === "TimeSlice";
-    const ids = slicePorts(node.data).map(p => p.id);
-    return inputPortIdsForNode(node).filter(id => ids.includes(id) === slicing);
+    return moGraphActivePorts(node.data, inputPortDefinitionsForNode(node)).map(p => p.id);
   }
   if (isKeyerNode(node)) return ["videoIn", ...(node.data.keyerMode === "first" ? ["firstHintIn"] : node.data.keyerMode === "video" ? ["hintVideoIn"] : [])];
   if (node?.type === "audioModel") return inputPortIdsForNode(node).filter(port => audioInputEnabled(node.data.audioMode, port));

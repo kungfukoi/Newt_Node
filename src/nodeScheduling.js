@@ -4,7 +4,11 @@ import { isKeyerNode } from "./keyer.js";
 
 // Scheduling hints only. Provider selection still belongs to the existing runners.
 export function nodeSchedulingKey(node, preferences) {
-  if (node?.type === "mograph") return node.data?.moGraphTool !== "TimeSlice" && node.data?.moGraphMode === "fal" ? "fal" : "localMedia";
+  if (node?.type === "mograph") {
+    const tool = node.data?.moGraphTool;
+    const mode = tool === "Warp Director" ? node.data.warpMode : node.data?.moGraphMode;
+    return tool !== "TimeSlice" && mode === "fal" ? "fal" : "localMedia";
+  }
   if (isKeyerNode(node)) return "localGpu";
   if (node?.type === "audioModel") return "elevenLabs";
   if (node?.type === "model3d" && isTripoH35Model(node.data?.model)) return "fal";

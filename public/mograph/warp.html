@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warp Director · Newt</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./warp.css">
+</head>
+<body>
+<header>
+  <h1>MoGraph</h1><i></i><h1>Warp Director</h1>
+  <div class="spacer"></div>
+  <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
+  <i></i><button id="results">Results (0)</button><button id="cancel">Cancel</button><button class="primary" id="apply" disabled>Apply to node</button>
+</header>
+<main>
+  <aside id="library">
+    <h2>Place a cloud</h2>
+    <div id="presets"></div>
+    <div id="saved"></div>
+    <button class="wide" id="save" disabled>Save cloud preset</button>
+    <hr>
+    <h2>Clouds <button id="duplicate" disabled>Duplicate</button></h2>
+    <div id="clouds"></div>
+    <hr>
+    <h2>Boundary</h2>
+    <div class="row"><button id="lasso">Draw region</button><button id="clear">Clear</button></div>
+    <p id="maskInfo" class="note"></p>
+    <hr>
+    <h2>Output</h2>
+    <div class="row"><select aria-label="Aspect ratio" id="ratio"></select><select aria-label="Resolution" id="resolution"></select></div>
+    <p id="dimensions" class="note"></p>
+    <label class="audio">Listen<select id="monitor"></select></label>
+    <label class="audio">Output audio<select id="outputAudio"></select></label>
+  </aside>
+  <section id="stage">
+    <div id="modes"><div class="tabs"></div></div>
+    <div id="view"><canvas id="screen" aria-label="Warp preview"></canvas></div>
+    <div class="status"><span id="state">Loading</span><span id="hint" role="status"></span></div>
+  </section>
+  <aside id="inspector">
+    <p id="help" class="note">Click the image to add a point. Choose a layout to place a ring, fan or other cloud.</p>
+    <div id="edit" hidden>
+      <div class="row"><input id="name" aria-label="Cloud name" maxlength="40"><button id="remove">Delete</button></div>
+      <hr>
+      <h2>Rest shape <span id="count" class="tag"></span></h2>
+      <div id="geometry"></div>
+      <div class="note">Set Rows above 0 to multiply a point. Distances use % of the shorter image side.</div>
+      <hr>
+      <h2>Motion <button id="resetPose">Key neutral</button></h2>
+      <div class="row" id="motions"></div>
+      <p class="note">Presets replace this cloud’s keys. Motion controls auto-key the current frame.</p>
+      <div id="motion"></div>
+      <hr>
+      <h2>Audio routing <button id="route">+ Driver</button></h2>
+      <div id="routes"></div>
+    </div>
+  </aside>
+</main>
+<section id="timeline">
+  <div class="transport">
+    <button id="first" title="First frame">|◀</button>
+    <button id="play" class="primary" aria-label="Play" disabled>▶</button>
+    <button id="loop" class="accent" title="Loop">↻</button>
+    <span id="frame"></span>
+    <label>Duration <select id="duration"><option value="73">3s</option><option value="121">5s</option><option value="169">7s</option><option value="241">10s</option></select></label>
+    <span class="fps">24 fps</span><div class="spacer"></div>
+    <button id="prev" title="Previous key">◀</button><button id="key">◆ Add key</button><button id="next" title="Next key">▶</button>
+    <label>Ease <select id="ease"><option>Smooth</option><option>Linear</option><option>Hold</option></select></label>
+    <button id="delete">Delete key</button>
+  </div>
+  <div id="tracks"><div id="labels"></div><div id="grid"></div></div>
+</section>
+<dialog><button class="close" aria-label="Close results">×</button><h3>MoGraph results</h3><select id="result" aria-label="Video result"></select><video controls playsinline></video></dialog>
+<script type="module" src="./warp-editor.mjs"></script>
+</body>
+</html>

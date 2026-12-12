@@ -17,7 +17,7 @@ const multipart = multer({ storage: multer.memoryStorage(), limits: {
 
 function lengthOfTake(value) {
   const n = Number(value);
-  if (![73, 121, 169, 241].includes(n)) throw Error("Choose a Face Director duration.");
+  if (![73, 121, 169, 241].includes(n)) throw Error("Choose a MoGraph duration.");
   return n;
 }
 
@@ -94,6 +94,18 @@ async function encode(ffmpeg, buffer, n, size, still = false, audioPath = "", co
   });
 }
 
+// Warp supplies actual image motion. Only the face rig uses a precomputed control map.
+export async function moGraphReferences(client, image, guide, still) {
+  const upload = (bytes, name, type) => client.storage.upload(new File([bytes], name, { type }));
+  const [image_url, guideUrl, stillUrl] = await Promise.all([
+    upload(image, "portrait.png", "image/png"),
+    upload(guide, "guide.mp4", "video/mp4"),
+    still && upload(still, "source.mp4", "video/mp4")
+  ]);
+  return still ? { image_url, video_url: stillUrl, control_video_url: guideUrl, skip_control_preprocess: true }
+    : { image_url, video_url: guideUrl };
+}
+
 export function registerMoGraphRoutes(app, services) {
   app.post("/api/mograph/timeslice-preview", async (req, res) => {
     const controller = new AbortController();
@@ -114,6 +126,7 @@ export function registerMoGraphRoutes(app, services) {
     try {
       const { body } = req;
       const mode = body.mode;
+      const warp = body.tool === "Warp Director";
       if (mode === "TimeSlice") {
         const controller = new AbortController();
         const stop = () => controller.abort();
@@ -146,7 +159,7 @@ export function registerMoGraphRoutes(app, services) {
         keepAudio = !!(await services.probeMedia(eyeSource.filePath)).hasAudio;
       }
       const soundtrack = keepAudio ? "Original audio" : audio ? String(body.soundtrackName || audio.fileName || "Audio").slice(0, 160) : "";
-      const label = eyeCopy ? "Open eyes" : paid ? model : mode === "Control" ? "Control map" : mode;
+      const label = (warp ? "Warp · " : "") + (eyeCopy ? "Open eyes" : paid ? model : mode === "Control" ? "Control map" : mode);
       const guide = audioCopy ? null : await encode(services.ffmpeg, req.files?.frames?.[0]?.buffer, n, size, false, keepAudio ? eyeSource.filePath : "", body.frameCodec);
       let target, cost, remoteVideo, source;
       if (audioCopy) {
@@ -163,14 +176,13 @@ export function registerMoGraphRoutes(app, services) {
         if (usd > limit) throw Error("The price changed. No render started.");
         const client = createSingleSubmissionFalClient({ credentials, endpoint, model });
         const image = req.files.image?.[0]?.buffer;
-        const still = await encode(services.ffmpeg, image, n, size, true);
-        const upload = (bytes, name, type) => client.storage.upload(new File([bytes], name, { type }));
-        const [image_url, control_video_url, video_url] = await Promise.all([upload(image, "portrait.png", "image/png"),
-          upload(guide, "guide.mp4", "video/mp4"), upload(still, "source.mp4", "video/mp4")]);
+        if (warp) validatePngs(image, 1, size);
+        const still = warp ? null : await encode(services.ffmpeg, image, n, size, true);
+        const references = await moGraphReferences(client, image, guide, still);
         if (res.destroyed) return;
         submitted = true;
         const job = await client.queue.submit(endpoint, { input: {
-          video_url, image_url, control_video_url, prompt, skip_control_preprocess: true, preserve_original_video: false,
+          ...references, prompt, preserve_original_video: false,
           video_strength: 0.85, seed: 71453, resolution: size, frames_per_second: 24, num_frames: n, generate_audio: false,
           enable_prompt_expansion: false, enable_safety_checker: true, num_inference_steps: 15
         } });
@@ -210,7 +222,7 @@ export function registerMoGraphRoutes(app, services) {
       await services.appendHistory({
         id: requestId || randomUUID(), requestId, createdAt: new Date().toISOString(), mediaType: "video",
         provider: paid ? "fal.ai" : "local", modelName: "MoGraph · " + label, endpoint: paid ? endpoint : "local/mograph",
-        mode: "Face Director", prompt, project: services.projectFromBody(body), node: services.nodeFromBody(body),
+        mode: warp ? "Warp Director" : "Face Director", prompt, project: services.projectFromBody(body), node: services.nodeFromBody(body),
         settings: { frames: n || video.num_frames, fps: video.fps || 24, width: video.width, height: video.height, soundtrack }, cost, localVideo: item.url, remoteVideo,
         outputFileName: item.fileName, outputBytes: target.bytes, video, text: item.label
       });

@@ -2,6 +2,15 @@ import {outputFormat} from "../../public/mograph/output-format.mjs";
 import { moGraphApi } from "../api/newtApi.js";
 import { appendWorkflowContextFormFields } from "../workflowContext.js";
 
+import { slicePorts } from "../timeSlice.js";
+
+export function moGraphActivePorts(data, ports) {
+  const slicing = data.moGraphTool === "TimeSlice";
+  const hidden = data.moGraphTool === "Warp Director" ? "depthIn" : "warpMaskIn";
+  const sliceIds = slicePorts(data).map(p => p.id);
+  return ports.filter(p => p.id !== hidden && sliceIds.includes(p.id) === slicing);
+}
+
 export const maxAudioTracks = 16;
 
 export function moGraphAudioPorts(node, color) {
@@ -24,7 +33,9 @@ export function moGraphInputs(node, incoming, urlFor) {
     return { videoIn, videoBIn, sliceMaskIn, missing, audioTracks: [] };
   }
   const portrait = image ?? (node.data.moGraphSample ? "/mograph/Mara.png" : "");
-  const depth = connected("depthIn");
+  const warp = node.data.moGraphTool === "Warp Director";
+  const warpMask = warp ? connected("warpMaskIn") : null;
+  const depth = warp ? null : connected("depthIn");
   // Audio handles allow several incoming wires. Identify a stem by its source,
   // so reordering wires or changing the selected audio file keeps its assignments.
   const audioTracks = moGraphAudioPorts(node).flatMap(({ id: port, label }) => {
@@ -40,12 +51,14 @@ export function moGraphInputs(node, incoming, urlFor) {
     });
   });
   const empty = audioTracks.find(track => !track.url);
-  const missing = !portrait ? image === null ? "Connect a portrait or select the sample." : "The portrait input is empty."
+  const missing = warp && !portrait ? "Connect an image or select the sample."
+    : warpMask === "" ? "The connected warp mask is empty."
+    : !portrait ? image === null ? "Connect a portrait or select the sample." : "The portrait input is empty."
     : depth === "" ? "The depth input is empty." : empty ? empty.label + " is empty." : "";
   const soundtrack = audioTracks.find(track => track.id === node.data.moGraphOutputAudio);
   const missingSoundtrack = node.data.moGraphOutputAudio && !soundtrack?.url
     ? "Reconnect the selected output audio, choose another track or select Silent." : "";
-  return { portrait, depth, audioTracks, soundtrack, missingSoundtrack, missing, connected: image !== null };
+  return { portrait, depth, warpMask, audioTracks, soundtrack, missingSoundtrack, missing, connected: image !== null };
 }
 
 export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, update, audioCopy = false, estimateUsd }) {
@@ -104,7 +117,10 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
     return { item: await moGraphApi.render(form) };
   }
   if (inputs.missing) throw new Error(inputs.missing);
-  const { moGraphTake: take, moGraphMode: mode = "Control" } = node.data;
+  const warp = node.data.moGraphTool === "Warp Director";
+  const take = warp ? node.data.warpTake : node.data.moGraphTake;
+  const mode = warp ? node.data.warpMode || "Overlay" : node.data.moGraphMode || "Control";
+  if (warp) form.append("tool", "Warp Director");
   const n = take?.n ?? 121;
   const paid = mode === "fal";
   let price;
@@ -115,9 +131,10 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
     if (!Number.isFinite(price) || price <= 0) throw new Error("Could not confirm the fal estimate.");
     if (!shouldTrack()) return;
   }
-  update({ moGraphProgress: "Tracking face…" });
-  const url = new URL("/mograph/runtime.mjs", window.location.origin);
-  const { renderGuide } = await import(/* @vite-ignore */ url.href);
+  update({ moGraphProgress: warp ? "Preparing warp…" : "Tracking face…" });
+  const url = new URL(warp ? "/mograph/warp-render.mjs" : "/mograph/runtime.mjs", window.location.origin);
+  const renderer = await import(/* @vite-ignore */ url.href);
+  const renderGuide = warp ? renderer.renderWarp : renderer.renderGuide;
   const pack = await renderGuide({ take, mode, format: node.data.moGraphOutputFormat, ...inputs }, frame => {
     if (!shouldTrack()) throw new Error("MoGraph stopped.");
     if (frame % 12 === 1) update({ moGraphProgress: "Drawing " + frame + " / " + n });
@@ -135,7 +152,8 @@ export async function runMoGraph({ node, inputs, workflowContext, shouldTrack, u
   if (paid) {
     form.append("image", pack.image, "portrait.png");
     form.append("approved", String(price));
-    const prompt = node.data.prompt?.trim() || "Locked camera. Preserve the subject, lighting and background. Natural facial motion. " + pack.hint;
+    const prompt = warp ? node.data.warpPrompt?.trim() || "Follow the motion in the reference video. Keep the camera locked and preserve the subject, lighting and background."
+      : node.data.prompt?.trim() || "Locked camera. Preserve the subject, lighting and background. Natural facial motion. " + pack.hint;
     form.append("prompt", [prompt.trim(), pack.eyeDirection].filter(Boolean).join(" "));
   }
   update({ moGraphProgress: paid ? "Rendering on fal…" : "Encoding MP4…" });
